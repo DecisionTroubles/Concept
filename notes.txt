@@ -1,0 +1,24 @@
+Code quality astonishingly low:
+
+1. Modularity is bad, not preserved; 
+2. A lot of stuff that better be type is
+done via strings matching (I do understand the issue between tauri rust and
+typescript, but still); 
+3. Current architecture is not flexible enough.
+
+Design-wise:
+1. It's rather poor quality design right now, and it's not because of theme or
+color patterns, it's because we got poor user flow. Like as a user I want to
+control a lot by myself, and each scene should follow one pattern, but work
+smooth, consider space, what can fit and what not.
+
+2. But my geniune generall issue is our approach to packs and decks. The
+approach to them is super bad, they are not flexible. Like they are not
+flexible enough, they do not support changes, maybe we need to have local
+version control. Obviously user won't create packs, he will manually add all
+notes, and our rules/constraints/code pieces are super poor quality on this
+one. Like we probably need to make pack controlling an own crate-lib, I don't
+know but we need huge chunk of improvements when it comes to it logic in our
+app.
+
+3. Current code does not really reflect my idea of layering and layers. (+ performance is bad)

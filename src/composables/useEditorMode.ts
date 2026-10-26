@@ -3,13 +3,23 @@ import { readonly, ref } from 'vue'
 export type EditorMode = 'normal' | 'fly' | 'graph' | 'author'
 
 const mode = ref<EditorMode>('normal')
+let returnMode: EditorMode = 'normal'
 
 const jumpList: string[] = []
 let lastNodeId: string | null = null
 
 export function useEditorMode() {
   function enterFly() {
+    if (mode.value === 'fly') return
+    returnMode = mode.value
     mode.value = 'fly'
+  }
+  function leaveFly() {
+    if (mode.value === 'fly') mode.value = returnMode === 'graph' && !lastNodeId ? 'normal' : returnMode
+  }
+  function toggleFly() {
+    if (mode.value === 'fly') leaveFly()
+    else enterFly()
   }
 
   function enterNormal() {
@@ -27,7 +37,7 @@ export function useEditorMode() {
 
   function escapeFromCurrentMode() {
     if (mode.value === 'fly') {
-      mode.value = 'normal'
+      leaveFly()
       return
     }
     if (mode.value === 'graph') {
@@ -48,7 +58,7 @@ export function useEditorMode() {
         if (jumpList.length > 20) jumpList.shift()
       }
       lastNodeId = id
-      if (mode.value !== 'author') mode.value = 'graph'
+      if (mode.value !== 'author' && mode.value !== 'fly') mode.value = 'graph'
       return
     }
     lastNodeId = null
@@ -62,6 +72,8 @@ export function useEditorMode() {
   return {
     mode: readonly(mode),
     enterFly,
+    leaveFly,
+    toggleFly,
     enterNormal,
     enterGraph,
     enterAuthor,

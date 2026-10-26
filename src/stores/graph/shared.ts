@@ -1,3 +1,4 @@
+import { useSurfaces } from '@/app/shell/surfaces'
 import { computed, ref, type Ref } from 'vue'
 import type {
   ConnectionLayer,
@@ -13,12 +14,14 @@ import type {
   WorldPackInfo,
 } from '@/bindings'
 import type { GraphFocusState } from '@/scene/model/focusState'
+import type { NavigationFrame, CameraState } from '@/app/navigation/history'
 import { createWorldFocusState, focusCursorNodeId, focusRootNodeId, isSolarFocusState } from '@/scene/model/focusState'
 
 export type BufferId = 'none' | 'pinned' | 'packs' | 'map'
 
 export interface GraphResourceState {
   layers: Ref<Layer[]>
+  activeLayerIds: Ref<string[]>
   activeLayerId: Ref<string | null>
   nodes: Ref<Node[]>
   noteTypes: Ref<NoteType[]>
@@ -37,6 +40,7 @@ export interface GraphResourceState {
 export function createGraphResourceState(): GraphResourceState {
   return {
     layers: ref<Layer[]>([]),
+    activeLayerIds: ref<string[]>([]),
     activeLayerId: ref<string | null>(null),
     nodes: ref<Node[]>([]),
     noteTypes: ref<NoteType[]>([]),
@@ -54,6 +58,12 @@ export function createGraphResourceState(): GraphResourceState {
 }
 
 export interface GraphSessionState {
+  navigationBack: Ref<NavigationFrame[]>
+  navigationForward: Ref<NavigationFrame[]>
+  navigationCamera: Ref<CameraState>
+  visibleChildLimit: Ref<number>
+  cameraRestoreVersion: Ref<number>
+  cameraFrameVersion: Ref<number>
   selectedNodeId: Ref<string | null>
   centeredNodePanel: Ref<boolean>
   nodeEditorOpen: Ref<boolean>
@@ -73,20 +83,35 @@ export interface GraphSessionState {
 
 export function createGraphSessionState(): GraphSessionState {
   const focusState = ref<GraphFocusState>(createWorldFocusState())
+  const surfaces = useSurfaces()
   return {
+    navigationBack: ref<NavigationFrame[]>([]),
+    navigationForward: ref<NavigationFrame[]>([]),
+    navigationCamera: ref<CameraState>({ position: [0, 8, 28], target: [0, 0, 0] }),
+    visibleChildLimit: ref(24),
+    cameraRestoreVersion: ref(0),
+    cameraFrameVersion: ref(0),
     selectedNodeId: ref<string | null>(null),
-    centeredNodePanel: ref(false),
-    nodeEditorOpen: ref(false),
+    centeredNodePanel: surfaces.flag('reader'),
+    nodeEditorOpen: surfaces.flag('editor'),
     pinnedNodeIds: ref<string[]>([]),
     focusState,
     focusViewActive: computed(() => isSolarFocusState(focusState.value)),
     focusRootNodeId: computed(() => focusRootNodeId(focusState.value)),
     focusCursorNodeId: computed(() => focusCursorNodeId(focusState.value)),
     focusOverlayParentSelection: ref<string[] | null>(null),
-    activeBuffer: ref<BufferId>('none'),
-    packLibraryOpen: ref(false),
-    progressOverlayOpen: ref(false),
-    worldPickerOpen: ref(false),
+    activeBuffer: computed<BufferId>({
+      get: () => (surfaces.current.value.kind === 'buffer' ? surfaces.current.value.buffer : 'none'),
+      set: value => {
+        if (value === 'none') {
+          if (surfaces.current.value.kind === 'buffer') surfaces.close()
+        } else if (value === 'packs') surfaces.open('library')
+        else surfaces.openBuffer(value)
+      },
+    }),
+    packLibraryOpen: surfaces.flag('library'),
+    progressOverlayOpen: surfaces.flag('progress'),
+    worldPickerOpen: surfaces.flag('library'),
     focusVersion: ref(0),
     focusViewVersion: ref(0),
   }
@@ -107,7 +132,7 @@ export function createGraphStatusState(): GraphStatusState {
 export function createGraphDerivedState(
   nodes: Ref<Node[]>,
   selectedNodeId: Ref<string | null>,
-  pinnedNodeIds: Ref<string[]>,
+  pinnedNodeIds: Ref<string[]>
 ) {
   const selectedNode = computed(() =>
     selectedNodeId.value ? (nodes.value.find(n => n.id === selectedNodeId.value) ?? null) : null

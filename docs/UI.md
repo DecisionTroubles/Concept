@@ -1,265 +1,55 @@
-# UI
+# User interface
 
-## Purpose
+The base surface is a persistent knowledge space. The pack is already a topic: its overview shows its main aspects and their children together. Focusing a topic immediately reveals its children; a note remains one content identity even when it belongs to multiple systems. A compact summary offers reading and editing.
 
-The UI is designed around one primary idea:
+## Interaction
 
-- the 3D world is the main surface
+- Click focuses a note and immediately enters its children when it has any; Enter reads it.
+- C/Space refocuses the selected note. Up, Escape, or Back leaves the system; no second action is required to reveal children.
+- Breadcrumbs expose the route; Alt+Left/Right traverse saved frames.
+- Ctrl+K opens pack-wide note search.
+- E opens the selected note's editor in scene context.
+- Ctrl+S accepts an editor revision.
+- Escape closes the active surface before scene navigation.
+- Tab/Shift+Tab cycle neighbors when the scene owns focus; dialogs and interactive controls keep ordinary focus traversal. With no selection, scene Tab opens the layer/relation panel.
+- [ / ] cycle note layers. Q/E without a selection, or comma/period with a selection, cycle relation layers. Alt+1–9 chooses a note layer; Alt+Shift+1–9 chooses a relation layer.
+- The relation panel combines overlays, isolates one on double-click, and exposes All/None with visual style samples. System links have a separate visibility control: they depict subset membership even when a legacy pack has no semantic edges. They never create stored relations.
+- Explore uses mouse drag to orbit and the wheel to zoom. F or the mode button toggles Fly on and off, including when a scene button has focus. Fly drag rotates in place; WASD follows the viewing direction, R/V moves vertically and the wheel moves forward/back. F or Escape returns to the previous mode without jumping the view. Opening a major surface or losing window focus exits Fly and releases held input. Clicking a note while flying does not change modes. Graph H/L orbit, J/K tilt and I/U zoom.
 
-Everything else exists to support navigation, reading, learning, and authoring without replacing the graph as the center of the experience.
+All major surfaces, including pinned/map collections and Settings, use one surface controller and the shared Reka dialog shell. Global window shortcuts run through one capture-phase router: pressing the active shortcut closes it; another shortcut replaces it with one visible window. Text entry and key-rebinding capture retain their keys. Dirty editors guard transitions with Save/Keep/Discard choices. Scene movement is gated beneath an open surface and clears held keys on blur/visibility changes.
 
-## UI Principles
+Camera movement runs on Three's render loop. Camera state and the compass publish after rendering, using current matrices and the canvas's CSS viewport. The HUD stays beneath UI panels and clears when returning to an unselected overview.
 
-- `World-first`: the graph stays visible and meaningful, not just a launcher for forms
-- `Focused overlays`: major tasks open in clear, bounded windows
-- `Content over inspection`: opened nodes should read like content pages, not settings panels
-- `Consistent shells`: overlays should share framing, spacing, and motion language
-- `Theme-defined visuals`: colors, surfaces, borders, text, and emphasis should come from theme variables, not ad hoc component styling
-- `Override-friendly`: themes and UI modules must remain replaceable through the plugin system
+Explicit system navigation and Recenter exit Fly before restoring or fitting the camera. This does not prevent subsequently entering Fly again; the F toggle itself preserves the current context and view.
 
-## Primary Surfaces
+## Reader
 
-### 1. 3D World
+A compact title/action header, one authored page, and a page footer form the reader. Learning, review history and connections are secondary actions. It is at most 920px wide and 88% of viewport height; prose is around 70 characters with 16px body text and 1.6 line height. Split content collapses on narrow windows. Authored extension pages have readable fallback Markdown.
 
-The world is the persistent base layer.
+## Editor
 
-It is responsible for:
+Content edits title, fields, Markdown and tags. Pages composes ordered reading pages and content blocks, including scoped media. Organization controls anchored membership and independent cross-pack copies. CodeMirror loads on demand. Preview uses the reader renderer.
 
-- node placement and navigation
-- connection visibility
-- context through spatial grouping
-- immediate recognition of selected, pinned, and progress-marked nodes
+A draft owns its note ID and base revision. Resource refreshes do not replace it. Recovery autosaves after 750ms. Close offers Save, Keep draft, Discard or Continue. A stale save retains the draft for explicit resolution. Full template migration previews and comprehensive relationship/group editing remain work.
 
-The world should never feel visually secondary to the overlays placed on top of it.
+## Visual tokens
 
-### 2. Side Node Summary
+| Role | Color |
+| --- | --- |
+| Space | #070A12 |
+| Surface | #101622 |
+| Raised surface | #182233 |
+| Text | #E7EDF5 |
+| Secondary text | #A5B2C6 |
+| Focus/navigation | #5DE8F5 |
+| Secondary accent | #E879F9 |
+| Topic/checkpoint | #F5D76E |
+| Error | #FF7B86 |
 
-The side summary is a compact contextual panel for the selected node.
+Neon Night is the default. Glow belongs on selections and small indicators; prose stays crisp. Reduced-motion CSS disables unnecessary animation. Full contrast/zoom and packaged WebView accessibility audits remain release gates.
 
-It exists for:
+The mode badge lives inside the navigation dock, so there are no competing fixed bottom bars. Pack entry and topic focus frame visible coordinates, including authored positions far from the origin. Recenter preserves the current heading; resizing does not reset manual orbit or zoom. Small systems keep their labels legible. Fresh startup applies the selected theme variables even when the default ID was already selected. See [the regression trace](EXPLORATION-REGRESSIONS.md).
 
-- title and note type
-- quick status and learning cues
-- immediate actions
-- short connection context
+## Headless visual verification
 
-It is intentionally not the deep-reading experience.
-
-### 3. Centered Node Viewer
-
-The centered node viewer is the focused reading surface for a node.
-
-It should behave like:
-
-- a buffer-like content window
-- page or slide navigation
-- one page visible at a time
-
-It should not behave like:
-
-- a settings inspector
-- a dense property sheet
-- a tab-heavy admin panel
-
-### 4. Buffers
-
-Buffers are alternate workspaces.
-
-Examples:
-
-- pinned nodes
-- map buffer
-- future review queues or cluster views
-
-Buffers are not the same concept as the centered node viewer. They are broader context surfaces and should remain visually distinct from node reading.
-
-### 5. Node Editor
-
-The node editor is a dedicated authoring workspace for the focused node.
-
-It is separate from both:
-
-- the side summary
-- the centered node viewer
-
-Its purpose is:
-
-- edit node fields
-- switch note type
-- adjust fallback content and tags
-- preview how the node renders
-
-This keeps node authoring out of Settings and avoids turning the reader/viewer into a form surface.
-
-### 6. Supporting Overlays
-
-Supporting overlays include:
-
-- settings
-- learning/progress window
-- search
-- mode indicators
-- HUD elements
-
-These should stay secondary to both the world and the node viewer.
-
-## Node Viewer Model
-
-The node viewer is page-based.
-
-Page order should come from note type layout and authored page definitions.
-
-Possible page sources:
-
-- note type content pages
-- built-in pages such as `connections`, `learning`, `history`
-- extension pages such as notes, assets, or future AI tools
-
-Important rule:
-
-- different tools should remain distinct pages when they represent distinct tasks
-
-Examples:
-
-- `Notes` should be its own page
-- `Assets` should be its own page
-- `AI Assistant` should be its own page
-
-They should not be collapsed into one generic extension catch-all unless a layout explicitly chooses that.
-
-## Theme System
-
-Theme defines the UI globally.
-
-That includes:
-
-- background and overlay surfaces
-- text colors
-- borders
-- focus states
-- accent colors
-- interactive control appearance
-- component contrast and emphasis
-- graph-adjacent overlay styling
-
-Components should derive their visuals from theme variables instead of hardcoded colors.
-
-### Theme Scope
-
-A theme is expected to cover:
-
-- app canvas background
-- overlay backgrounds
-- overlay borders
-- primary and secondary text
-- accent color
-- muted and disabled states
-- inputs
-- selects
-- textareas
-- range sliders
-- buttons
-- chips / badges / markers
-
-This is important because incomplete theme coverage creates mismatched UI, especially on native controls.
-
-## User Theme Overrides
-
-Themes are not core-only.
-
-Users should be able to:
-
-- add new themes
-- override existing theme values
-- ship themes through user plugins
-
-That means the UI design must assume:
-
-- theme variables are the contract
-- components must consume those variables consistently
-- new user themes should not require component rewrites
-
-Theme additions and overrides belong in the plugin/override system, not in scattered component-local hacks.
-
-## Plugin and Override UI Contract
-
-The UI is designed to be extensible in two ways:
-
-### Module overrides
-
-Plugins may replace major UI modules such as:
-
-- settings panel
-- buffer overlay
-- node viewer module
-- search surface
-
-### UI extensions
-
-Plugins may add:
-
-- node viewer pages
-- custom panels
-- themes
-
-This means UI design must preserve:
-
-- stable surface boundaries
-- stable slot names
-- stable theme variable contracts
-
-Without those, user overrides become brittle.
-
-## Visual Language
-
-### World
-
-- immersive and legible
-- dark or low-clutter base
-- node emphasis through color, glow, labels, and motion restraint
-- edge styling should communicate relation meaning without dominating the scene
-
-### Overlays
-
-- clear separation from the world
-- readable typography
-- strong information hierarchy
-- bounded, intentional surfaces rather than generic white-box forms
-
-### Node Viewer
-
-- centered, calm, content-forward
-- large readable stage
-- page navigation should feel obvious
-- tools and extensions should feel like dedicated spaces, not appended clutter
-
-## Interaction Rules
-
-- selecting a node should stay lightweight
-- opening a node should transition into focused reading
-- buffer interactions should not be confused with node reading
-- keyboard navigation should respect the active surface
-- theming should remain coherent across base controls and custom components
-
-## Authoring Surface
-
-Global authoring can live in Settings, but focused node editing is a separate task surface.
-
-It should not leak into the node viewer in a way that turns the viewer back into an editor/settings form.
-
-The design direction for authoring is:
-
-- schema-driven editing
-- stronger preview behavior
-- page composition awareness
-- eventual richer widgets for structured fields and media
-
-## UI Boundaries
-
-To keep the system coherent:
-
-- world navigation is not authoring
-- node viewing is not settings
-- buffers are not node pages
-- themes are global styling contracts
-- plugin UI must enter through explicit extension points
+The isolated fixture runner exercises the actual reader/editor at 1366x768 and 800x600. It verifies page navigation, Escape/focus flow, draft recovery across data refresh, Ctrl+S, and horizontal overflow. Screenshots are in reports/ui. The full-scene fixture also mounts the real App and Three/Tres renderer against an isolated RPC adapter, with software WebGL. It checks starter mesh pixels, visible root/children, N/B/M/Settings/library switching, one focused dialog, draft-preserving transitions, discard recovery, authored coordinates and compact HUD bounds. These fixtures do not verify native Tauri IPC or hardware GPU performance.

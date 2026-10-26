@@ -7,6 +7,29 @@ export interface ThemePreset {
 
 export const DEFAULT_THEMES: ThemePreset[] = [
   {
+    id: 'neon-night',
+    name: 'Neon Night',
+    description: 'Quiet dark surfaces with cyan, magenta and warm topic lights',
+    vars: {
+      '--app-canvas-bg': '#070A12',
+      '--app-overlay-bg': '#101622',
+      '--app-overlay-border': '#29364A',
+      '--app-surface-raised': '#182233',
+      '--app-text-primary': '#E7EDF5',
+      '--app-text-secondary': '#A5B2C6',
+      '--app-accent': '#5DE8F5',
+      '--app-accent-secondary': '#E879F9',
+      '--app-warning': '#F5D76E',
+      '--app-danger': '#FF7B86',
+      '--app-node-grammar': '#5DE8F5',
+      '--app-node-kanji': '#F5D76E',
+      '--app-node-vocab': '#79DCC5',
+      '--app-node-particle': '#E879F9',
+      '--app-node-concept': '#A996FF',
+      '--app-node-root': '#F5D76E',
+    },
+  },
+  {
     id: 'midnight-blue',
     name: 'Midnight Blue',
     description: 'Dark, cool, high-contrast default',

@@ -12,3 +12,9 @@ pub enum AppError {
     #[error("{0}")]
     Other(String),
 }
+
+impl From<concept_pack::error::AppError> for AppError {
+    fn from(error: concept_pack::error::AppError) -> Self {
+        Self::Other(error.to_string())
+    }
+}

@@ -1,15 +1,17 @@
-import * as THREE from 'three'
+import { parentIds, isChildOf } from '@/app/navigation/history'
 import type { PositionedNode } from '@/composables/useForceLayout'
 import type { GraphFocusState } from '@/scene/model/focusState'
+import { systemPosition } from '@/scene/layout/forceLayout'
 
 export interface FocusViewConfig {
   rings: number
   ringRadius: number
   maxNeighbors: number
+  rootNoteIds?: string[]
 }
 
 export function isSublayerNode(node: { parent_node_id: string | null }): boolean {
-  return typeof node.parent_node_id === 'string' && node.parent_node_id.length > 0
+  return parentIds(node).length > 0
 }
 
 export function focusParentId(node: { parent_node_id: string | null } | null | undefined): string | null {
@@ -38,9 +40,18 @@ export function snapshotNode(node: PositionedNode, position?: Pick<PositionedNod
 export function projectFocusNodes(
   positionedNodes: PositionedNode[],
   focusState: GraphFocusState,
-  config: FocusViewConfig,
+  config: FocusViewConfig
 ) {
-  const worldNodes = positionedNodes.filter(node => !isSublayerNode(node))
+  const knownIds = new Set(positionedNodes.map(node => node.id))
+  const declared = config.rootNoteIds?.filter(id => knownIds.has(id)) ?? []
+  const roots = new Set(
+    declared.length
+      ? declared
+      : positionedNodes.filter(node => !parentIds(node).some(id => knownIds.has(id))).map(node => node.id)
+  )
+  const worldNodes = positionedNodes.filter(
+    node => roots.has(node.id) || parentIds(node).some(parent => roots.has(parent))
+  )
   if (focusState.mode !== 'solar') {
     return {
       mode: 'world' as const,
@@ -48,7 +59,7 @@ export function projectFocusNodes(
     }
   }
 
-  const root = worldNodes.find(node => node.id === focusState.rootNodeId)
+  const root = positionedNodes.find(node => node.id === focusState.rootNodeId)
   if (!root) {
     return {
       mode: 'world' as const,
@@ -56,46 +67,12 @@ export function projectFocusNodes(
     }
   }
 
-  const focusChildren = positionedNodes
-    .filter(node => focusParentId(node) === root.id)
-    .slice(0, config.maxNeighbors)
-
-  const buckets: PositionedNode[][] = Array.from(
-    { length: Math.max(1, Math.min(config.rings, Math.max(focusChildren.length, 1))) },
-    () => []
-  )
-  focusChildren.forEach((neighbor, index) => {
-    buckets[index % buckets.length].push(neighbor)
-  })
+  const focusChildren = positionedNodes.filter(node => isChildOf(node, root.id))
 
   const result: PositionedNode[] = [snapshotNode(root)]
-  const rootBase = new THREE.Vector3(root.x, root.y, root.z)
-  const baseVec = new THREE.Vector3()
-  const fallbackAngleStep = Math.PI * (3 - Math.sqrt(5))
-
-  buckets
-    .filter(bucket => bucket.length > 0)
-    .forEach((ringNodes, ringIndex) => {
-      const radius = config.ringRadius * (ringIndex + 1)
-      const items = [...ringNodes]
-      items.sort((a, b) => {
-        baseVec.set(a.x - rootBase.x, 0, a.z - rootBase.z)
-        const angleA = baseVec.lengthSq() > 0.0001 ? Math.atan2(baseVec.z, baseVec.x) : ringIndex + fallbackAngleStep
-        baseVec.set(b.x - rootBase.x, 0, b.z - rootBase.z)
-        const angleB = baseVec.lengthSq() > 0.0001 ? Math.atan2(baseVec.z, baseVec.x) : ringIndex + fallbackAngleStep
-        return angleA - angleB
-      })
-
-      const step = (2 * Math.PI) / Math.max(items.length, 1)
-      items.forEach((node, itemIndex) => {
-        const angle = items.length === 1 ? -Math.PI / 2 : -Math.PI / 2 + itemIndex * step
-        result.push(snapshotNode(node, {
-          x: root.x + Math.cos(angle) * radius,
-          y: root.y + (ringIndex === 0 ? 0.8 : 0.4) + Math.sin(angle * 2) * 0.9,
-          z: root.z + Math.sin(angle) * radius,
-        }))
-      })
-    })
+  for (const [index, node] of focusChildren.slice(0, config.maxNeighbors).entries()) {
+    result.push(snapshotNode(node, systemPosition(root, index, config.ringRadius)))
+  }
 
   return {
     mode: 'solar' as const,
@@ -103,7 +80,10 @@ export function projectFocusNodes(
   }
 }
 
-export function isFocusVisibleEdge(focusState: GraphFocusState, nodeId: string, conn: { target_id: string }): boolean {
-  if (focusState.mode !== 'solar') return true
-  return nodeId === focusState.rootNodeId || conn.target_id === focusState.rootNodeId
+export function isFocusVisibleEdge(
+  _focusState: GraphFocusState,
+  _nodeId: string,
+  _conn: { target_id: string }
+): boolean {
+  return true
 }

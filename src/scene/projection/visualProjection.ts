@@ -1,8 +1,6 @@
 import * as THREE from 'three'
 import type { PositionedNode } from '@/composables/useForceLayout'
 
-type JsonObject = Record<string, unknown>
-
 export interface VisualProjectionInput {
   nodes: PositionedNode[]
   activeNodeId: string | null
@@ -57,9 +55,7 @@ export function projectVisualState(input: VisualProjectionInput) {
   const nodeMap = new Map(input.nodes.map(node => [node.id, node]))
   const activeNode = input.activeNodeId ? (nodeMap.get(input.activeNodeId) ?? null) : null
   const neighborIds = new Set(
-    activeNode
-      ? activeNode.connections.map(conn => conn.target_id).filter(id => nodeMap.has(id))
-      : []
+    activeNode ? activeNode.connections.map(conn => conn.target_id).filter(id => nodeMap.has(id)) : []
   )
   const pinnedSet = new Set(input.pinnedNodeIds)
   const hoveredGroups = new Set(
@@ -118,8 +114,8 @@ export function projectVisualState(input: VisualProjectionInput) {
       pinned,
       progressStatus:
         node.progress_status === 'learning' || node.progress_status === 'review' || node.progress_status === 'mastered'
-          ? node.progress_status
-          : 'new',
+          ? (node.progress_status as 'learning' | 'review' | 'mastered')
+          : ('new' as const),
       labelPriority: isPriorityLabelNode(node, pinned) ? ('high' as const) : ('normal' as const),
     }
   })

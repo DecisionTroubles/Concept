@@ -1,272 +1,63 @@
-# Design
+# Architecture
 
-## Purpose
+## Ownership and meaning
 
-The system is an offline-first desktop application for exploring and learning through a 3D graph of knowledge nodes.
+One pack owns one world. A note may be a member of multiple anchored subsets in that pack. An anchor owns at most one subset, and containment forms a DAG. Semantic relations retain canonical source and target endpoints and can contain cycles. Visibility layers, relation overlays, containment, and learning state have separate meanings.
 
-Design goals:
+Copies into another pack allocate new identities and remap internal references. They create no live sharing relationship. Learning history is not copied.
 
-- keep the graph as the primary surface
-- treat nodes as structured knowledge objects, not plain text blobs
-- separate graph data, learning logic, rendering, and extension concerns
-- allow packs, note types, and plugins to reshape the experience without rewriting core code
+## Current structure
 
-## Design Principles
-
-- `Graph-first`: navigation and context come from relationships between nodes
-- `Structured content`: node presentation is driven by note types and authored pages
-- `Backend authority`: persistence, scheduling, and data rules live in Rust/SQLite
-- `Frontend composition`: Vue renders windows, pages, controls, and 3D scene behavior
-- `Explicit extension points`: plugins extend known surfaces and own their own data namespaces
-- `Portable worlds`: domain packs describe worlds in a transportable format
-
-## System Topology
-
-```mermaid
-graph TD
-  A[Domain Pack] --> B[Rust Backend]
-  B --> C[(SQLite)]
-  B --> D[Typed IPC Bindings]
-  D --> E[Vue App]
-  E --> F[3D Scene]
-  E --> G[Overlay Windows]
-  E --> H[Authoring UI]
-  E --> I[Plugin Kernel]
-  I --> J[Core Plugins]
-  I --> K[User Plugins]
+```text
+crates/
+  concept-domain/src/       IDs, models, runtime compatibility, invariants
+  concept-pack/src/         source parser/compiler, validation, writer, merge, assets, scaffold
+  concept-application/src/  command/revision contracts and ports
+  concept-storage/src/      schema, numbered migrations, revision capture/restore
+src-tauri/src/
+  lib.rs                   startup and typed IPC transport
+  graph.rs                 scoped persistence adapter and batched graph reads
+  workspace.rs             authoring, drafts, history and source journal application functions
+  source_sync.rs           directory inspection, whole-pack merge, expected-byte journal
+  pack_operations.rs       snapshots, update previews, export and cross-pack copies
+  media.rs                 scoped managed assets
+  pack_registry.rs         provider registry and candidate installation
+  world_registry.rs        pack session selection and library inspection
+src/
+  app/shell/               active surface state
+  app/navigation/          route-frame contracts
+  features/reader/          authored document renderer and media
+  features/history/        comparison and recovery UI
+  features/packs/          source synchronization UI
+  shared/content/          sanitized Markdown/HTML pipeline
+  shared/ui/               lazy CodeMirror editor
+  scene/                   pure projection, layout workers, renderer and controllers
 ```
 
-## Layered Architecture
+The frontend is responsible for camera math, layout, visual projection, keyboard routing, and rendering. Rust owns accepted content validation, ownership, revisions, persistence, and source reconciliation. Prevent duplicated domain rules; do not prohibit pure visual calculations.
 
-```mermaid
-graph TB
-  subgraph Presentation
-    A1[3D Scene]
-    A2[Side Summary Panel]
-    A3[Centered Node Viewer]
-    A4[Buffers / Settings / Learning Windows]
-  end
+The extraction is incomplete. Legacy graph DTOs and application functions still live in the desktop adapter. Components must not introduce new direct filesystem/database access or infer semantic meaning from display labels. Move remaining behavior behind concept-application ports incrementally, with regression tests before replacement.
 
-  subgraph Application
-    B1[Pinia Stores]
-    B2[Module Registry]
-    B3[Theme System]
-    B4[Node Workspace Extensions]
-  end
+## Persistence and revisions
 
-  subgraph Backend
-    C1[Graph Queries]
-    C2[Note Type Management]
-    C3[Scheduler]
-    C4[Extension Data API]
-    C5[Pack Import / Seed]
-  end
+SQLite entities are pack-scoped. Opening a pack selects a session without deleting any graph or personal state. Length-prefixed scoped IDs prevent delimiter collisions. Numbered migrations preserve legacy rows rather than matching notes by title.
 
-  subgraph Storage
-    D1[(SQLite)]
-    D2[Domain Pack JSON]
-  end
+The writer uses one serialized connection on Tokio's blocking pool. Content saves atomically accept the document, create a revision and source-write jobs, and remove the recovery draft. Request IDs make editor saves idempotent; expected revisions reject stale drafts. Legacy commands do not yet all use the complete command envelope.
 
-  Presentation --> Application
-  Application --> Backend
-  Backend --> Storage
-```
+Content snapshots exclude personal review/progress data. Restoring upserts content with the same identities and tombstones absent notes. Restore compares the expected revision, records a new revision, and journals source changes in the same database transaction. Snapshots are currently complete per revision; semantic deltas and periodic compaction remain work.
 
-## Core Domain Model
+## Equal editing channels
 
-### World
+Source files and app edits enter the same accepted workspace. Source synchronization compiles and validates the entire directory before applying changes. Three-way comparison uses the synchronized baseline, accepted local state, and external candidate. Object changes merge independently; ordered arrays remain atomic conflicts rather than being silently reordered.
 
-A world is a named graph space containing:
+A preview stores its expected accepted revision and observed source bytes. Applying a stale preview is rejected. Remote baselines retain the original upstream candidate, preserving local changes across future updates. Source bindings follow embedded note IDs, including renames.
 
-- relation kinds
-- node layers
-- connection layers
-- nodes
-- edges
-- note types
+File jobs store expected and desired bytes, operation and state. They compare before replacement and verify after writing. Failed writes remain pending; changed files become conflicts. Deletion moves managed documents into local trash. Directory junction checks prevent recovery paths from escaping the source root. These checks do not eliminate races from arbitrary concurrent filesystem mutation; an exclusive workspace writer lease is still required.
 
-### Node
+## Content and extensions
 
-A node has two roles at once:
+Rust NotePage and ContentBlock enums generate TypeScript unions through the IPC export test. Page/block identities and note/media/relation references are validated. The reader and preview use the same renderer. Markdown disables raw HTML and sanitizes output; imported card HTML is sanitized inside a script-disabled, resource-restricted iframe.
 
-- graph entity
-- structured knowledge object
+Pack data never executes extension code. Bundled code plugins are trusted application code. Registration follows successful setup, failed setup triggers disposal, dependencies are checked, and disposal is available. Explicit override ownership and compatibility ranges beyond API v1 remain unfinished.
 
-Conceptually a node is composed from:
-
-- graph identity and position
-- layer membership
-- note type reference
-- structured note field values
-- learning progress state
-- extension-owned data
-
-### Edge
-
-An edge represents a relation between two nodes.
-
-Edge semantics are determined by:
-
-- relation kind
-- optional connection layer membership
-- styling rules derived from active layers and relation metadata
-
-Connection layers are independent overlays, not a progression chain.
-
-### Note Type
-
-A note type is a reusable template describing:
-
-- field schema
-- page layout
-- built-in page placement
-- extension page placement
-- optional metadata
-
-Note types exist to make node presentation predictable and reusable across packs and domains.
-
-## Content Design
-
-### Structured Node Content
-
-Node content is driven by:
-
-- `note_type_id`
-- `note_fields`
-
-The design treats fallback plain text as compatibility support, not the main content path.
-
-### Page-Based Node Viewer
-
-The centered node viewer is designed as a slide/page viewer.
-
-It is not a settings inspector.
-
-Viewer pages may come from:
-
-- note type content pages
-- built-in pages such as learning/history/connections
-- extension pages declared by layout
-
-```mermaid
-graph LR
-  A[Note Type Layout] --> B[Viewer Page Order]
-  C[Built-in Page Sources] --> B
-  D[Extension Page Slots] --> B
-  B --> E[Centered Node Viewer]
-```
-
-### Side Summary vs Centered Viewer
-
-Two node surfaces exist by design:
-
-- side summary panel for quick context and actions
-- centered node viewer for deep reading and interaction
-
-This split keeps graph navigation lightweight while allowing rich node content when explicitly opened.
-
-## Learning Design
-
-Learning is separated into:
-
-- current node progress state
-- review event history
-- scheduler algorithm
-
-The scheduler is isolated behind a backend boundary so algorithms can be replaced without changing frontend flow.
-
-```mermaid
-graph LR
-  A[Review Action] --> B[Scheduler Algorithm]
-  B --> C[Node Progress State]
-  B --> D[Review Event]
-  C --> E[Due Queue / Status UI]
-  D --> F[History / Analytics]
-```
-
-## Extensibility Design
-
-### Plugin Surfaces
-
-Plugins may extend:
-
-- module slots
-- themes
-- node workspace pages/panels
-
-Core plugins establish defaults. User plugins load afterward and may override or extend those defaults.
-
-### Node Extension Model
-
-Node extensions are designed around explicit slots and extension-owned data.
-
-Each extension:
-
-- registers against a known slot
-- may render a page or panel
-- may persist data under its own extension key
-
-This avoids uncontrolled schema growth in core node records.
-
-```mermaid
-graph TD
-  A[Plugin] --> B[Node Extension Registration]
-  B --> C[Named Slot]
-  C --> D[Node Viewer]
-  A --> E[Extension Key]
-  E --> F[Per-Node Extension Data]
-```
-
-## Pack Design
-
-Domain packs are the portable authoring and transport format for worlds.
-
-A pack can describe:
-
-- world metadata
-- relation kinds
-- node layers
-- connection layers
-- note types
-- nodes
-- edges
-
-Design intent:
-
-- packs should preserve the structure of a world
-- note types should travel with datasets
-- viewer page behavior should come from authored pack data, not hardcoded assumptions
-
-## Separation of Concerns
-
-### Frontend owns
-
-- rendering
-- camera and interaction behavior
-- window composition
-- authoring interfaces
-- theme application
-- plugin composition
-
-### Backend owns
-
-- graph truth
-- persistence
-- scheduling
-- note type storage
-- pack parsing and seeding
-- extension data storage
-
-### Packs own
-
-- portable world definition
-- reusable note type definitions
-- structured node content
-
-## Design Constraints
-
-- node content must remain usable without plugins
-- plugins must not require changing core schema for every new feature
-- note types must be expressive enough to support multiple domains
-- graph interaction must remain primary even as node content becomes richer
-- layout semantics must remain data-driven so packs can shape the viewer consistently
+See [implementation status](IMPLEMENTATION.md) for release gates and known limits.

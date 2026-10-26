@@ -14,8 +14,87 @@
   --font-mono: Cascadia Code, Consolas, Menlo, Ubuntu Mono, DejaVu Sans Mono, Courier New, monospace;
 }
 
+.prose-content h1 {
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: 600;
+  margin: 0 0 18px;
+  letter-spacing: -0.025em;
+}
+.prose-content h2 {
+  font-size: 22px;
+  line-height: 1.35;
+  font-weight: 600;
+  margin: 24px 0 12px;
+}
+.prose-content h3 {
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 600;
+  margin: 20px 0 10px;
+}
+.prose-content p {
+  margin: 0 0 12px;
+  padding: 0;
+}
+.prose-content ul,
+.prose-content ol {
+  padding-left: 24px;
+  margin: 12px 0 18px;
+}
+.prose-content ul {
+  list-style: disc;
+}
+.prose-content ol {
+  list-style: decimal;
+}
+.prose-content li {
+  margin: 6px 0;
+  padding-left: 4px;
+}
+.prose-content a {
+  color: var(--app-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose-content blockquote {
+  border-left: 2px solid var(--app-accent);
+  padding: 8px 20px;
+  color: var(--app-text-secondary);
+}
+.prose-content :not(pre) > code {
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: var(--app-surface-raised, #182233);
+  font-size: 0.9em;
+}
+.prose-content table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.prose-content th,
+.prose-content td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--app-overlay-border);
+  text-align: left;
+}
+:focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 html {
   @apply text-[14px];
+  font-family: var(--font-sans, system-ui, sans-serif);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -179,7 +258,9 @@ select {
   background-position:
     calc(100% - 16px) calc(50% - 2px),
     calc(100% - 10px) calc(50% - 2px);
-  background-size: 6px 6px, 6px 6px;
+  background-size:
+    6px 6px,
+    6px 6px;
   background-repeat: no-repeat;
 }
 

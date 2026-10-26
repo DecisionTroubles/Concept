@@ -1,0 +1,400 @@
+{
+  "lockfiles": {
+    "npm": "b0d1a33e0c59e09a7cad8943ac4550de1dc05f6bc3de4d7a77afafe31c2424bc",
+    "cargo": "3d9dbb7875cab3450743f891db1f0fee77412a4d91311be19f9027e003b5f3d4"
+  },
+  "checkedAt": "2026-10-26T17:36:54.736Z",
+  "packageCount": 1095,
+  "malware": [],
+  "advisories": 69,
+  "lifecycleScripts": [
+    {
+      "name": "esbuild",
+      "version": "0.27.7",
+      "scripts": {
+        "postinstall": "node install.js"
+      }
+    },
+    {
+      "name": "vue-demi",
+      "version": "0.14.10",
+      "scripts": {
+        "postinstall": "node -e \"try{require('./scripts/postinstall.js')}catch(e){}\""
+      }
+    }
+  ],
+  "registryChecks": [
+    {
+      "name": "@codemirror/commands",
+      "version": "6.11.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@codemirror/lang-markdown",
+      "version": "6.5.2",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@codemirror/state",
+      "version": "6.7.6",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@codemirror/view",
+      "version": "6.43.14",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@tauri-apps/api",
+      "version": "2.10.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@tauri-apps/plugin-dialog",
+      "version": "2.6.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@tauri-apps/plugin-shell",
+      "version": "2.3.5",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@tresjs/cientos",
+      "version": "5.6.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@tresjs/core",
+      "version": "5.7.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@tresjs/post-processing",
+      "version": "3.6.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@vueuse/core",
+      "version": "14.2.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "class-variance-authority",
+      "version": "0.7.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "clsx",
+      "version": "2.1.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "d3-force-3d",
+      "version": "3.0.6",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "dompurify",
+      "version": "3.4.17",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "lucide-vue-next",
+      "version": "0.575.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "markdown-it",
+      "version": "15.0.3",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "pinia",
+      "version": "3.0.4",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "postprocessing",
+      "version": "6.38.3",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "reka-ui",
+      "version": "2.9.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "shiki",
+      "version": "4.0.2",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "tailwind-merge",
+      "version": "3.5.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "taurpc",
+      "version": "1.8.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "three",
+      "version": "0.183.2",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "vue",
+      "version": "3.5.30",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@egoist/tailwindcss-icons",
+      "version": "1.9.2",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@iconify-json/mdi",
+      "version": "1.2.3",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@iconify/types",
+      "version": "2.0.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@pinia/testing",
+      "version": "1.0.3",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@tailwindcss/vite",
+      "version": "4.2.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@tauri-apps/cli",
+      "version": "2.10.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@tsconfig/node22",
+      "version": "22.0.5",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@types/markdown-it",
+      "version": "14.2.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@types/node",
+      "version": "25.4.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@types/three",
+      "version": "0.183.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@typescript-eslint/eslint-plugin",
+      "version": "8.57.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@typescript-eslint/parser",
+      "version": "8.71.2",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@vitejs/plugin-vue",
+      "version": "6.0.5",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@vue/eslint-config-prettier",
+      "version": "10.2.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "@vue/test-utils",
+      "version": "2.4.6",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "@vue/tsconfig",
+      "version": "0.8.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "cross-env",
+      "version": "10.1.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "eslint",
+      "version": "9.39.4",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "eslint-plugin-vue",
+      "version": "10.8.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "prettier",
+      "version": "3.8.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "tailwindcss",
+      "version": "4.2.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "tw-animate-css",
+      "version": "1.4.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "typescript",
+      "version": "5.9.3",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": false
+    },
+    {
+      "name": "unplugin-auto-import",
+      "version": "21.0.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "unplugin-vue-components",
+      "version": "31.0.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "vite",
+      "version": "7.3.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "vitest",
+      "version": "4.1.0",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    },
+    {
+      "name": "vue-tsc",
+      "version": "3.2.5",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
+    }
+  ],
+  "unreviewedScripts": []
+}

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import OverlayShell from '@/components/ui/OverlayShell.vue'
+import { useSurfaces } from '@/app/shell/surfaces'
 import { useEventListener } from '@vueuse/core'
 import { useTheme } from '@/composables/useTheme'
 import AuthoringPanel from '@/components/authoring/AuthoringPanel.vue'
@@ -83,7 +85,8 @@ const GRAPH_ACTIONS: Array<{ key: ActionKey; label: string }> = [
   { key: 'graphZoomOut', label: 'Zoom out' },
 ]
 
-const isOpen = ref(false)
+const surfaces = useSurfaces()
+const isOpen = surfaces.flag('settings')
 const listeningAction = ref<ActionKey | null>(null)
 const activeTab = ref<'world' | 'hotkeys' | 'themes' | 'graphics' | 'learning' | 'authoring'>('world')
 const currentWorldId = computed(() => graphStore.worldConfig?.id ?? null)
@@ -97,10 +100,6 @@ function toggle() {
 function close() {
   if (listeningAction.value) return
   isOpen.value = false
-}
-
-async function resetGraphNow() {
-  await graphStore.resetGraphData()
 }
 
 function startListening(action: ActionKey) {
@@ -133,7 +132,7 @@ function updateGraphicNumber(
   settings.updateGraphics(key, Number((event.target as HTMLInputElement).value))
 }
 
-function updateGraphicBoolean(key: 'bloomEnabled' | 'vignetteEnabled', event: Event) {
+function updateGraphicBoolean(key: 'bloomEnabled' | 'vignetteEnabled' | 'nodeGlowEnabled', event: Event) {
   settings.updateGraphics(key, (event.target as HTMLInputElement).checked)
 }
 
@@ -167,44 +166,23 @@ function resetCurrentWorldSettings() {
   settings.resetWorldSettings(worldId)
 }
 
+watch([isOpen, listeningAction], () => {
+  surfaces.shortcutCapture.value = isOpen.value && listeningAction.value !== null
+})
 useEventListener(
   document,
   'keydown',
   (e: KeyboardEvent) => {
-    const tag = (e.target as HTMLElement)?.tagName
-    const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable
-
-    // Open via keyboard when panel is closed
-    if (!isOpen.value && !isInput && e.key.toLowerCase() === settings.keys.settings) {
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      isOpen.value = true
-      return
-    }
-
-    if (!isOpen.value) return
-
-    // Panel is open — block all other listeners from seeing this event
+    if (!isOpen.value || !listeningAction.value) return
+    e.preventDefault()
     e.stopImmediatePropagation()
-
-    // Capturing a new key binding
-    if (listeningAction.value) {
-      e.preventDefault()
-      if (e.key === 'Escape') {
-        listeningAction.value = null
-        return
-      }
-      if (!EXCLUDED_KEYS.has(e.key)) {
-        settings.rebind(listeningAction.value, e.key)
-        listeningAction.value = null
-      }
+    if (e.key === 'Escape') {
+      listeningAction.value = null
       return
     }
-
-    // Panel open, not listening — handle close triggers
-    if (e.key === 'Escape' || e.key.toLowerCase() === settings.keys.settings) {
-      e.preventDefault()
-      isOpen.value = false
+    if (!EXCLUDED_KEYS.has(e.key)) {
+      settings.rebind(listeningAction.value, e.key)
+      listeningAction.value = null
     }
   },
   { capture: true }
@@ -214,6 +192,7 @@ useEventListener(
 <template>
   <!-- Gear icon (always visible) -->
   <button
+    v-if="surfaces.current.value.kind === 'scene'"
     class="gear-btn"
     :class="{ active: isOpen }"
     @click="toggle"
@@ -237,342 +216,337 @@ useEventListener(
   </button>
 
   <!-- Settings panel -->
-  <Teleport to="body">
-    <Transition name="settings">
-      <div v-if="isOpen" class="settings-backdrop" @click.self="close">
-        <div class="settings-panel">
-          <div class="panel-header">
-            <div class="title-wrap">
-              <span class="panel-title">Settings</span>
-              <span class="panel-subtitle">Configure controls and interaction defaults</span>
+  <OverlayShell :open="isOpen" title="Settings" subtitle="Configure controls and interaction defaults" @close="close">
+    <template #actions><button class="reset-btn" @click="settings.resetToDefaults()">Reset defaults</button></template>
+    <div class="settings-content">
+      <div class="tabs">
+        <button class="tab-btn" :class="{ active: activeTab === 'world' }" @click="activeTab = 'world'">World</button>
+        <button class="tab-btn" :class="{ active: activeTab === 'hotkeys' }" @click="activeTab = 'hotkeys'">
+          Hotkeys
+        </button>
+        <button class="tab-btn" :class="{ active: activeTab === 'themes' }" @click="activeTab = 'themes'">
+          Themes
+        </button>
+        <button class="tab-btn" :class="{ active: activeTab === 'graphics' }" @click="activeTab = 'graphics'">
+          Graphics
+        </button>
+        <button class="tab-btn" :class="{ active: activeTab === 'learning' }" @click="activeTab = 'learning'">
+          Learning
+        </button>
+        <button class="tab-btn" :class="{ active: activeTab === 'authoring' }" @click="activeTab = 'authoring'">
+          Authoring
+        </button>
+      </div>
+
+      <div class="tab-content" v-if="activeTab === 'world'">
+        <div class="learning-layout">
+          <section class="graphics-card">
+            <div class="section-title">Active Dataset</div>
+            <div class="world-summary">
+              <strong>{{ graphStore.worldConfig?.name ?? 'No world loaded' }}</strong>
+              <span>{{ graphStore.worldConfig?.id ?? 'No active world id' }}</span>
             </div>
-            <div class="header-actions">
-              <button class="reset-btn" @click="settings.resetToDefaults()">Reset defaults</button>
-              <button class="reset-btn" @click="resetGraphNow">Reset graph data</button>
-              <button class="close-btn" @click="close" aria-label="Close settings">Esc</button>
+            <div class="graphics-copy">
+              These settings are stored per world and only affect the currently loaded dataset.
             </div>
-          </div>
-
-          <div class="tabs">
-            <button class="tab-btn" :class="{ active: activeTab === 'world' }" @click="activeTab = 'world'">
-              World
-            </button>
-            <button class="tab-btn" :class="{ active: activeTab === 'hotkeys' }" @click="activeTab = 'hotkeys'">
-              Hotkeys
-            </button>
-            <button class="tab-btn" :class="{ active: activeTab === 'themes' }" @click="activeTab = 'themes'">
-              Themes
-            </button>
-            <button class="tab-btn" :class="{ active: activeTab === 'graphics' }" @click="activeTab = 'graphics'">
-              Graphics
-            </button>
-            <button class="tab-btn" :class="{ active: activeTab === 'learning' }" @click="activeTab = 'learning'">
-              Learning
-            </button>
-            <button class="tab-btn" :class="{ active: activeTab === 'authoring' }" @click="activeTab = 'authoring'">
-              Authoring
-            </button>
-          </div>
-
-          <div class="tab-content" v-if="activeTab === 'world'">
-            <div class="learning-layout">
-              <section class="graphics-card">
-                <div class="section-title">Active Dataset</div>
-                <div class="world-summary">
-                  <strong>{{ graphStore.worldConfig?.name ?? 'No world loaded' }}</strong>
-                  <span>{{ graphStore.worldConfig?.id ?? 'No active world id' }}</span>
-                </div>
-                <div class="graphics-copy">
-                  These settings are stored per world and only affect the currently loaded dataset.
-                </div>
-                <div class="graphics-actions">
-                  <button class="reset-btn" :disabled="!currentWorldId" @click="resetCurrentWorldSettings">Reset world settings</button>
-                </div>
-              </section>
-
-              <section class="graphics-card">
-                <div class="section-title">Focus View</div>
-                <label class="learning-field">
-                  <span>Overlay selection on entering sublayer view</span>
-                  <select :disabled="!currentWorldId" :value="currentWorldSettings.focusOverlayEntryMode" @change="updateWorldFocusOverlayMode">
-                    <option value="all">Select all overlays</option>
-                    <option value="none">Select no overlays</option>
-                    <option value="inherit">Keep current overlay selection</option>
-                  </select>
-                </label>
-                <label class="toggle-row">
-                  <span>Restore parent overlay selection on exit</span>
-                  <input
-                    type="checkbox"
-                    :disabled="!currentWorldId"
-                    :checked="currentWorldSettings.restoreOverlaySelectionOnExit"
-                    @change="updateWorldRestoreOverlaySelection"
-                  />
-                </label>
-                <div class="graphics-copy">
-                  Focus view keeps its overlay state separate from the parent map. With restore enabled, exiting sublayers returns to the parent selection you had before entering.
-                </div>
-              </section>
-            </div>
-          </div>
-
-          <div class="tab-content" v-else-if="activeTab === 'hotkeys'">
-            <div class="hotkey-grid">
-              <section class="hotkey-card">
-                <div class="section-title">Global</div>
-                <div v-for="item in GLOBAL_ACTIONS" :key="item.key" class="keybind-row">
-                  <span class="keybind-label">{{ item.label }}</span>
-                  <div class="keybind-right">
-                    <button
-                      class="key-badge"
-                      :class="{ listening: listeningAction === item.key }"
-                      @click="startListening(item.key)"
-                    >
-                      {{ listeningAction === item.key ? 'press key…' : displayKey(settings.keys[item.key]) }}
-                    </button>
-                    <span v-for="alias in actionAliases(item.key)" :key="`${item.key}-${alias}`" class="key-alias">
-                      {{ alias }}
-                    </span>
-                  </div>
-                </div>
-              </section>
-
-              <section class="hotkey-card">
-                <div class="section-title">Fly Mode</div>
-                <div v-for="item in FLY_ACTIONS" :key="item.key" class="keybind-row">
-                  <span class="keybind-label">{{ item.label }}</span>
-                  <div class="keybind-right">
-                    <button
-                      class="key-badge"
-                      :class="{ listening: listeningAction === item.key }"
-                      @click="startListening(item.key)"
-                    >
-                      {{ listeningAction === item.key ? 'press key…' : displayKey(settings.keys[item.key]) }}
-                    </button>
-                    <span v-for="alias in actionAliases(item.key)" :key="`${item.key}-${alias}`" class="key-alias">
-                      {{ alias }}
-                    </span>
-                  </div>
-                </div>
-              </section>
-
-              <section class="hotkey-card">
-                <div class="section-title">Graph Mode</div>
-                <div v-for="item in GRAPH_ACTIONS" :key="item.key" class="keybind-row">
-                  <span class="keybind-label">{{ item.label }}</span>
-                  <div class="keybind-right">
-                    <button
-                      class="key-badge"
-                      :class="{ listening: listeningAction === item.key }"
-                      @click="startListening(item.key)"
-                    >
-                      {{ listeningAction === item.key ? 'press key…' : displayKey(settings.keys[item.key]) }}
-                    </button>
-                    <span v-for="alias in actionAliases(item.key)" :key="`${item.key}-${alias}`" class="key-alias">
-                      {{ alias }}
-                    </span>
-                  </div>
-                </div>
-              </section>
-            </div>
-          </div>
-
-          <div class="tab-content" v-else-if="activeTab === 'themes'">
-            <div class="theme-list">
-              <button
-                v-for="preset in themeState.themes.value"
-                :key="preset.id"
-                class="theme-card"
-                :class="{ active: themeState.activeThemeId.value === preset.id }"
-                @click="themeState.setTheme(preset.id)"
-              >
-                <div class="theme-row">
-                  <span class="theme-name">{{ preset.name }}</span>
-                  <span class="theme-active" v-if="themeState.activeThemeId.value === preset.id">Active</span>
-                </div>
-                <p class="theme-desc">{{ preset.description }}</p>
-                <div class="theme-swatches">
-                  <span class="swatch" :style="{ background: preset.vars['--app-canvas-bg'] }" />
-                  <span class="swatch" :style="{ background: preset.vars['--app-overlay-bg'] }" />
-                  <span class="swatch" :style="{ background: preset.vars['--app-accent'] }" />
-                  <span class="swatch" :style="{ background: preset.vars['--app-text-primary'] }" />
-                </div>
+            <div class="graphics-actions">
+              <button class="reset-btn" :disabled="!currentWorldId" @click="resetCurrentWorldSettings">
+                Reset world settings
               </button>
             </div>
-          </div>
+          </section>
 
-          <div class="tab-content" v-else-if="activeTab === 'graphics'">
-            <div class="graphics-layout">
-              <section class="graphics-card">
-                <div class="section-title">Quality</div>
-                <div class="preset-row">
-                  <button
-                    v-for="preset in (['low', 'medium', 'high'] as GraphicsPreset[])"
-                    :key="preset"
-                    class="preset-btn"
-                    :class="{ active: settings.graphics.qualityPreset === preset }"
-                    @click="setGraphicsPreset(preset)"
-                  >
-                    {{ preset }}
-                  </button>
-                </div>
-                <div class="graphics-copy">
-                  Current preset: <strong>{{ settings.graphics.qualityPreset }}</strong>
-                </div>
-              </section>
-
-              <section class="graphics-card">
-                <div class="section-title">Post Processing</div>
-                <label class="toggle-row">
-                  <span>Bloom</span>
-                  <input
-                    type="checkbox"
-                    :checked="settings.graphics.bloomEnabled"
-                    @change="updateGraphicBoolean('bloomEnabled', $event)"
-                  />
-                </label>
-                <label class="slider-row">
-                  <span>Bloom intensity</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1.5"
-                    step="0.01"
-                    :value="settings.graphics.bloomIntensity"
-                    @input="updateGraphicNumber('bloomIntensity', $event)"
-                  />
-                  <strong>{{ formatGraphicNumber(settings.graphics.bloomIntensity) }}</strong>
-                </label>
-                <label class="slider-row">
-                  <span>Bloom threshold</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    :value="settings.graphics.bloomThreshold"
-                    @input="updateGraphicNumber('bloomThreshold', $event)"
-                  />
-                  <strong>{{ formatGraphicNumber(settings.graphics.bloomThreshold) }}</strong>
-                </label>
-                <label class="slider-row">
-                  <span>Bloom smoothing</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    :value="settings.graphics.bloomSmoothing"
-                    @input="updateGraphicNumber('bloomSmoothing', $event)"
-                  />
-                  <strong>{{ formatGraphicNumber(settings.graphics.bloomSmoothing) }}</strong>
-                </label>
-                <label class="toggle-row">
-                  <span>Vignette</span>
-                  <input
-                    type="checkbox"
-                    :checked="settings.graphics.vignetteEnabled"
-                    @change="updateGraphicBoolean('vignetteEnabled', $event)"
-                  />
-                </label>
-                <label class="slider-row">
-                  <span>Vignette darkness</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    :value="settings.graphics.vignetteDarkness"
-                    @input="updateGraphicNumber('vignetteDarkness', $event)"
-                  />
-                  <strong>{{ formatGraphicNumber(settings.graphics.vignetteDarkness) }}</strong>
-                </label>
-              </section>
-
-              <section class="graphics-card">
-                <div class="section-title">Scene</div>
-                <label class="toggle-row">
-                  <span>Node glow</span>
-                  <input
-                    type="checkbox"
-                    :checked="settings.graphics.nodeGlowEnabled"
-                    @change="updateGraphicBoolean('nodeGlowEnabled', $event)"
-                  />
-                </label>
-                <label class="slider-row">
-                  <span>Fog density</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="0.03"
-                    step="0.001"
-                    :value="settings.graphics.fogDensity"
-                    @input="updateGraphicNumber('fogDensity', $event)"
-                  />
-                  <strong>{{ formatGraphicNumber(settings.graphics.fogDensity, 3) }}</strong>
-                </label>
-                <label class="slider-row">
-                  <span>Node detail</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="2"
-                    step="1"
-                    :value="settings.graphics.nodeDetail"
-                    @input="updateGraphicNumber('nodeDetail', $event)"
-                  />
-                  <strong>{{ settings.graphics.nodeDetail }}</strong>
-                </label>
-                <div class="graphics-copy">
-                  Lower detail reduces mesh complexity and helps on weaker GPUs.
-                </div>
-                <div class="graphics-actions">
-                  <button class="reset-btn" @click="settings.resetGraphicsToDefaults()">Reset graphics</button>
-                </div>
-              </section>
+          <section class="graphics-card">
+            <div class="section-title">Focus View</div>
+            <label class="learning-field">
+              <span>Overlay selection on entering sublayer view</span>
+              <select
+                :disabled="!currentWorldId"
+                :value="currentWorldSettings.focusOverlayEntryMode"
+                @change="updateWorldFocusOverlayMode"
+              >
+                <option value="all">Select all overlays</option>
+                <option value="none">Select no overlays</option>
+                <option value="inherit">Keep current overlay selection</option>
+              </select>
+            </label>
+            <label class="toggle-row">
+              <span>Restore parent overlay selection on exit</span>
+              <input
+                type="checkbox"
+                :disabled="!currentWorldId"
+                :checked="currentWorldSettings.restoreOverlaySelectionOnExit"
+                @change="updateWorldRestoreOverlaySelection"
+              />
+            </label>
+            <div class="graphics-copy">
+              Focus view keeps its overlay state separate from the parent map. With restore enabled, exiting sublayers
+              returns to the parent selection you had before entering.
             </div>
-          </div>
-
-          <div class="tab-content" v-else-if="activeTab === 'learning'">
-            <div class="learning-layout">
-              <section class="graphics-card">
-                <div class="section-title">Scheduler</div>
-                <label class="learning-field">
-                  <span>Default review scheduler</span>
-                  <select :value="settings.learning.defaultSchedulerKey" @change="updateDefaultScheduler">
-                    <option v-for="scheduler in graphStore.schedulerAlgorithms" :key="scheduler.key" :value="scheduler.key">
-                      {{ scheduler.name }}
-                    </option>
-                  </select>
-                </label>
-                <div class="graphics-copy">
-                  Review buttons in the progress window and node panel use this scheduler by default.
-                </div>
-              </section>
-
-              <section class="graphics-card">
-                <div class="section-title">Available Algorithms</div>
-                <article v-for="scheduler in graphStore.schedulerAlgorithms" :key="scheduler.key" class="scheduler-card">
-                  <div class="scheduler-head">
-                    <strong>{{ scheduler.name }}</strong>
-                    <span class="scheduler-key">{{ scheduler.key }}</span>
-                  </div>
-                  <p>{{ scheduler.description }}</p>
-                </article>
-              </section>
-            </div>
-          </div>
-
-          <div class="tab-content" v-else>
-            <AuthoringPanel />
-          </div>
+          </section>
         </div>
       </div>
-    </Transition>
-  </Teleport>
+
+      <div class="tab-content" v-else-if="activeTab === 'hotkeys'">
+        <div class="hotkey-grid">
+          <section class="hotkey-card">
+            <div class="section-title">Global</div>
+            <div v-for="item in GLOBAL_ACTIONS" :key="item.key" class="keybind-row">
+              <span class="keybind-label">{{ item.label }}</span>
+              <div class="keybind-right">
+                <button
+                  class="key-badge"
+                  :class="{ listening: listeningAction === item.key }"
+                  @click="startListening(item.key)"
+                >
+                  {{ listeningAction === item.key ? 'press key…' : displayKey(settings.keys[item.key]) }}
+                </button>
+                <span v-for="alias in actionAliases(item.key)" :key="`${item.key}-${alias}`" class="key-alias">
+                  {{ alias }}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section class="hotkey-card">
+            <div class="section-title">Fly Mode</div>
+            <div v-for="item in FLY_ACTIONS" :key="item.key" class="keybind-row">
+              <span class="keybind-label">{{ item.label }}</span>
+              <div class="keybind-right">
+                <button
+                  class="key-badge"
+                  :class="{ listening: listeningAction === item.key }"
+                  @click="startListening(item.key)"
+                >
+                  {{ listeningAction === item.key ? 'press key…' : displayKey(settings.keys[item.key]) }}
+                </button>
+                <span v-for="alias in actionAliases(item.key)" :key="`${item.key}-${alias}`" class="key-alias">
+                  {{ alias }}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <section class="hotkey-card">
+            <div class="section-title">Graph Mode</div>
+            <div v-for="item in GRAPH_ACTIONS" :key="item.key" class="keybind-row">
+              <span class="keybind-label">{{ item.label }}</span>
+              <div class="keybind-right">
+                <button
+                  class="key-badge"
+                  :class="{ listening: listeningAction === item.key }"
+                  @click="startListening(item.key)"
+                >
+                  {{ listeningAction === item.key ? 'press key…' : displayKey(settings.keys[item.key]) }}
+                </button>
+                <span v-for="alias in actionAliases(item.key)" :key="`${item.key}-${alias}`" class="key-alias">
+                  {{ alias }}
+                </span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div class="tab-content" v-else-if="activeTab === 'themes'">
+        <div class="theme-list">
+          <button
+            v-for="preset in themeState.themes.value"
+            :key="preset.id"
+            class="theme-card"
+            :class="{ active: themeState.activeThemeId.value === preset.id }"
+            @click="themeState.setTheme(preset.id)"
+          >
+            <div class="theme-row">
+              <span class="theme-name">{{ preset.name }}</span>
+              <span class="theme-active" v-if="themeState.activeThemeId.value === preset.id">Active</span>
+            </div>
+            <p class="theme-desc">{{ preset.description }}</p>
+            <div class="theme-swatches">
+              <span class="swatch" :style="{ background: preset.vars['--app-canvas-bg'] }" />
+              <span class="swatch" :style="{ background: preset.vars['--app-overlay-bg'] }" />
+              <span class="swatch" :style="{ background: preset.vars['--app-accent'] }" />
+              <span class="swatch" :style="{ background: preset.vars['--app-text-primary'] }" />
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div class="tab-content" v-else-if="activeTab === 'graphics'">
+        <div class="graphics-layout">
+          <section class="graphics-card">
+            <div class="section-title">Quality</div>
+            <div class="preset-row">
+              <button
+                v-for="preset in ['low', 'medium', 'high'] as GraphicsPreset[]"
+                :key="preset"
+                class="preset-btn"
+                :class="{ active: settings.graphics.qualityPreset === preset }"
+                @click="setGraphicsPreset(preset)"
+              >
+                {{ preset }}
+              </button>
+            </div>
+            <div class="graphics-copy">
+              Current preset: <strong>{{ settings.graphics.qualityPreset }}</strong>
+            </div>
+          </section>
+
+          <section class="graphics-card">
+            <div class="section-title">Post Processing</div>
+            <label class="toggle-row">
+              <span>Bloom</span>
+              <input
+                type="checkbox"
+                :checked="settings.graphics.bloomEnabled"
+                @change="updateGraphicBoolean('bloomEnabled', $event)"
+              />
+            </label>
+            <label class="slider-row">
+              <span>Bloom intensity</span>
+              <input
+                type="range"
+                min="0"
+                max="1.5"
+                step="0.01"
+                :value="settings.graphics.bloomIntensity"
+                @input="updateGraphicNumber('bloomIntensity', $event)"
+              />
+              <strong>{{ formatGraphicNumber(settings.graphics.bloomIntensity) }}</strong>
+            </label>
+            <label class="slider-row">
+              <span>Bloom threshold</span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                :value="settings.graphics.bloomThreshold"
+                @input="updateGraphicNumber('bloomThreshold', $event)"
+              />
+              <strong>{{ formatGraphicNumber(settings.graphics.bloomThreshold) }}</strong>
+            </label>
+            <label class="slider-row">
+              <span>Bloom smoothing</span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                :value="settings.graphics.bloomSmoothing"
+                @input="updateGraphicNumber('bloomSmoothing', $event)"
+              />
+              <strong>{{ formatGraphicNumber(settings.graphics.bloomSmoothing) }}</strong>
+            </label>
+            <label class="toggle-row">
+              <span>Vignette</span>
+              <input
+                type="checkbox"
+                :checked="settings.graphics.vignetteEnabled"
+                @change="updateGraphicBoolean('vignetteEnabled', $event)"
+              />
+            </label>
+            <label class="slider-row">
+              <span>Vignette darkness</span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                :value="settings.graphics.vignetteDarkness"
+                @input="updateGraphicNumber('vignetteDarkness', $event)"
+              />
+              <strong>{{ formatGraphicNumber(settings.graphics.vignetteDarkness) }}</strong>
+            </label>
+          </section>
+
+          <section class="graphics-card">
+            <div class="section-title">Scene</div>
+            <label class="toggle-row">
+              <span>Node glow</span>
+              <input
+                type="checkbox"
+                :checked="settings.graphics.nodeGlowEnabled"
+                @change="updateGraphicBoolean('nodeGlowEnabled', $event)"
+              />
+            </label>
+            <label class="slider-row">
+              <span>Fog density</span>
+              <input
+                type="range"
+                min="0"
+                max="0.03"
+                step="0.001"
+                :value="settings.graphics.fogDensity"
+                @input="updateGraphicNumber('fogDensity', $event)"
+              />
+              <strong>{{ formatGraphicNumber(settings.graphics.fogDensity, 3) }}</strong>
+            </label>
+            <label class="slider-row">
+              <span>Node detail</span>
+              <input
+                type="range"
+                min="0"
+                max="2"
+                step="1"
+                :value="settings.graphics.nodeDetail"
+                @input="updateGraphicNumber('nodeDetail', $event)"
+              />
+              <strong>{{ settings.graphics.nodeDetail }}</strong>
+            </label>
+            <div class="graphics-copy">Lower detail reduces mesh complexity and helps on weaker GPUs.</div>
+            <div class="graphics-actions">
+              <button class="reset-btn" @click="settings.resetGraphicsToDefaults()">Reset graphics</button>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div class="tab-content" v-else-if="activeTab === 'learning'">
+        <div class="learning-layout">
+          <section class="graphics-card">
+            <div class="section-title">Scheduler</div>
+            <label class="learning-field">
+              <span>Default review scheduler</span>
+              <select :value="settings.learning.defaultSchedulerKey" @change="updateDefaultScheduler">
+                <option v-for="scheduler in graphStore.schedulerAlgorithms" :key="scheduler.key" :value="scheduler.key">
+                  {{ scheduler.name }}
+                </option>
+              </select>
+            </label>
+            <div class="graphics-copy">
+              Review buttons in the progress window and node panel use this scheduler by default.
+            </div>
+          </section>
+
+          <section class="graphics-card">
+            <div class="section-title">Available Algorithms</div>
+            <article v-for="scheduler in graphStore.schedulerAlgorithms" :key="scheduler.key" class="scheduler-card">
+              <div class="scheduler-head">
+                <strong>{{ scheduler.name }}</strong>
+                <span class="scheduler-key">{{ scheduler.key }}</span>
+              </div>
+              <p>{{ scheduler.description }}</p>
+            </article>
+          </section>
+        </div>
+      </div>
+
+      <div class="tab-content" v-else>
+        <AuthoringPanel />
+      </div>
+    </div>
+  </OverlayShell>
 </template>
 
 <style scoped>
+.settings-content {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .gear-btn {
   position: fixed;
   top: 14px;
@@ -1217,6 +1191,3 @@ useEventListener(
   opacity: 0;
 }
 </style>
-
-
-

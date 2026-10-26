@@ -1,130 +1,64 @@
-# 3D Memory Graph
+# Concept
 
-Desktop app for learning through a navigable 3D graph of connected knowledge nodes.
+A local knowledge workspace you can explore as nested topic systems. Each pack owns an independent world, notes, organization, typed links, source files, and content history. Copying between packs creates independent notes.
 
-The app loads a world from a pack, renders it as a 3D map, and lets you read, edit, and navigate structured nodes with note-type-driven detail pages.
+## Stack and boundaries
 
-## Stack
+Vue 3, TypeScript, Pinia, Three/Tres, Tauri 2, Rust, and SQLite remain the stack. The root Cargo workspace contains:
 
-- Desktop: Tauri v2
-- Frontend: Vue 3 + TypeScript + Pinia + TresJS/Three.js
-- Backend: Rust
-- Storage: SQLite via `rusqlite`
-- IPC: TauRPC
+- concept-domain: portable models, IDs, page/block unions, containment and reference validation.
+- concept-pack: source/runtime readers, validation, editable export, merge previews, safe file replacement, media, and scaffolds.
+- concept-application: command/revision contracts and repository ports; extraction of the remaining use cases is ongoing.
+- concept-storage: schema, numbered workspace migrations, revisions, and restoration.
+- src-tauri: desktop IPC and current provider/application adapters.
 
-## Development
+See [architecture](docs/DESIGN.md), [pack format](WORLD_PACK.md), [UI](docs/UI.md), and [implementation status](docs/IMPLEMENTATION.md). The nine-stage redesign is in progress; the status document records remaining gates.
+
+## Dependency setup
+
+Use the exact pnpm version in package.json. The current headless validation environment uses Node 26.12.1 and Rust 1.99.1. These are recorded reference versions, not a request to replace an existing working runtime manager.
+
+Install without executing dependency lifecycle hooks:
 
 ```sh
-pnpm i
-pnpm tauri dev
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm check:dependencies
 ```
 
-Checks:
+The lockfile is checked against a seven-day release-age policy, trust downgrade protection, restricted sources, and exact build-script allowances. The review script queries locked npm and Cargo versions for known malicious-package reports and verifies direct npm registry integrity. See [dependency policy and limitations](docs/DEPENDENCIES.md).
+
+## Validation without launching the app
 
 ```sh
-cargo check --manifest-path src-tauri/Cargo.toml
-pnpm vue-tsc --noEmit
-pnpm vite build
+cargo test --workspace
+pnpm type-check
+pnpm lint
+pnpm test
+pnpm build
+pnpm check:versions
 ```
 
-## Project Structure
+The Rust binding-export test regenerates src/bindings.ts without opening a window. Browser fixture tests mount the real reader and editor against a fixture RPC adapter, using a headless browser and an isolated test origin:
 
-- `src/` - Vue frontend
-- `src-tauri/` - Rust backend
-- `docs/` - design/spec docs
-- `docs/claude/` - findings, progress, and planning notes
-- `user-plugins/` - drop-in user plugins
-- `OVERRIDES.md` - customization/plugin/dataset guide
-- `WORLD_PACK.md` - source-pack authoring guide
-
-## World Packs
-
-Runtime still loads canonical `pack.json` v2 packs, but you should author packs in the new source-pack format:
-
-- `pack.toml`
-- `theme.toml`
-- `note-types/*.toml`
-- `relation-kinds/*.toml`
-- `layers/*.toml`
-- `connection-layers/*.toml`
-- `groups/*.toml`
-- `nodes/*.md`
-
-That source pack is then compiled into runtime `pack.json`.
-
-Use [WORLD_PACK.md](/C:/Projects/concept/WORLD_PACK.md) for the actual authoring workflow.
-
-## Current Pack Flow
-
-- app startup creates a starter source pack in app data if needed
-- the starter source pack is compiled to `pack.json`
-- pack library sources can be either:
-  - source packs
-  - runtime packs
-- source packs are compiled before install/sync
-- runtime packs still work for compatibility
-
-## Create A New World
-
-You can create a local world from the app.
-
-That now generates:
-
-- a source-pack folder on disk
-- a compiled runtime `pack.json`
-
-So a “blank” or “starter” world is no longer hand-authored as one giant JSON file.
-
-## Update Nodes In-App
-
-Current editing flow:
-
-1. select a node in the 3D world
-2. press `X`
-3. or click the pencil button in the side panel / centered node viewer
-
-You can edit:
-
-- title
-- tags
-- note type
-- fallback content
-- structured note fields from the current note type schema
-
-Important:
-
-- these are runtime/editorial edits
-- they do not currently round-trip back into source-pack files
-
-## Plugins and Overrides
-
-User plugins are auto-loaded from:
-
-- `user-plugins/**/*.ts`
-- `user-plugins/**/*.js`
-- `user-plugins/**/*.mjs`
-
-Supported exports:
-
-```ts
-export default definePlugin({...})
-export const plugin = definePlugin({...})
-export const plugins = [definePlugin({...})]
+```sh
+pnpm build:ui-fixture
+pnpm test:ui
+pnpm build:scene-fixture
+pnpm test:scene
 ```
 
-Use plugins to:
+The fixture runner accepts CONCEPT_PLAYWRIGHT_MODULE for an existing Playwright runtime and CONCEPT_BROWSER_CHANNEL for an installed browser channel such as msedge. It does not use a personal browser profile or connect to the desktop app.
 
-- override frontend module slots
-- add themes
-- add node extension pages
+## Application development
 
-See:
+When an interactive app run is wanted, pnpm tauri dev starts the frontend through Tauri's beforeDevCommand. The frontend must remain available at localhost:1420. Vite excludes Cargo target directories from watching to avoid Windows DLL locks killing the dev server. A successful build is not a packaged Windows smoke test.
 
-- `OVERRIDES.md`
-- `user-plugins/example.plugin.ts`
+## Data and recovery
 
-## Notes
+Opening an existing pack changes the session; it never resets or reseeds its accepted contents. The database is backed up before the workspace migration. Notes use stable pack-scoped identities. Accepted edits, recovery drafts, learning events, and navigation are distinct concerns.
 
-- `src/bindings.ts` is generated and should be committed after IPC/type changes
-- stale dev processes can interfere with startup; fully restart when changing seed/data behavior
-- some older docs and notes may still mention `domains/*/pack.json`; current code should be treated as the source of truth
+Source jobs compare expected bytes before writing, retain failed/conflicted jobs, and preserve replaced files as .previous siblings. Removed managed documents move into pack-local .concept-trash. Invalid external content stays untouched while the app retains the last accepted revision. Multi-file replacement is journaled recovery, not an atomic filesystem transaction.
+
+Keep migration backups until migrated content has been checked. Do not delete a database or source directory to fix a reload problem.
+
+The native release executable is target/release/concept.exe. Its Cargo binary name is explicit, so a new build does not overwrite a previously running tauri-app.exe.

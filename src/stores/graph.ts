@@ -100,7 +100,7 @@ export const useGraphStore = defineStore('graph', () => {
     sourceId: string,
     targetId: string,
     edgeType = 'Semantic',
-    connectionLayerId: string | null = null,
+    connectionLayerId: string | null = null
   ) {
     return resourceActions.createEdge(sourceId, targetId, edgeType, connectionLayerId)
   }
@@ -113,7 +113,7 @@ export const useGraphStore = defineStore('graph', () => {
     id: string | null,
     name: string,
     displayOrder: number,
-    metadata: string | null = null,
+    metadata: string | null = null
   ) {
     return resourceActions.createConnectionLayer(id, name, displayOrder, metadata)
   }
@@ -211,6 +211,16 @@ export const useGraphStore = defineStore('graph', () => {
   }
 
   return {
+    activeLayerIds: resources.activeLayerIds,
+    navigationBack: session.navigationBack,
+    navigationForward: session.navigationForward,
+    navigationCamera: session.navigationCamera,
+    cameraRestoreVersion: session.cameraRestoreVersion,
+    cameraFrameVersion: session.cameraFrameVersion,
+    visibleChildLimit: session.visibleChildLimit,
+    goNavigationBack: focusActions.goNavigationBack,
+    goNavigationForward: focusActions.goNavigationForward,
+    goWorldOverview: focusActions.goWorldOverview,
     layers: resources.layers,
     activeLayerId: resources.activeLayerId,
     nodes: resources.nodes,
@@ -296,7 +306,8 @@ export const useGraphStore = defineStore('graph', () => {
     setConnectionLayerSelection: resourceActions.setConnectionLayerSelection,
     focusVersion: session.focusVersion,
     focusViewVersion: session.focusViewVersion,
-    requestFocus: sessionActions.requestFocus,
+    focusNote: focusActions.focusNote,
+    requestFocus: focusActions.focusNote,
     initialize: worldActions.initialize,
     resetGraphData,
     createLocalWorld,

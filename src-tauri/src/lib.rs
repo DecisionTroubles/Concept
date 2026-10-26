@@ -4,12 +4,21 @@ mod domain;
 mod error;
 mod extensions;
 mod graph;
+mod media;
+mod pack_operations;
 mod pack_registry;
 mod scheduler;
 mod source_pack;
+mod source_sync;
+mod workspace;
 mod world_registry;
+use media::AssetReceipt;
+use pack_operations::{ConflictResolution, CopyNotesInput, CopyNotesReceipt, PackUpdatePreview};
+use workspace::{
+    NodeDocumentInput, NodeDocumentReceipt, RevisionSummary, SourceConflict, SubsetInput,
+    WorkspaceState,
+};
 
-use std::fs;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
@@ -17,15 +26,18 @@ use rusqlite::Connection;
 use tauri::Manager;
 use tokio::sync::Mutex;
 
-use graph::{
-    ConnectionLayer, CreateNodeInput, Edge, Layer, Node, NodeProgress, NoteType, NoteTypeInput, RelationKind, WorldConfig,
-};
-use extensions::NodeExtensionData;
-use scheduler::{ReviewEvent, SchedulerDescriptor};
-use world_registry::{CreateLocalWorldInput, ScanRoot, WorldPackInfo};
 use anki::{AnkiConnectPackSourceInput, AnkiDeckInspectInput, AnkiDeckProbe};
-use pack_registry::{GitHubPackSourceInput, LocalPackPathProbe, LocalPackSourceInput, PackRegistryEntry};
+use extensions::NodeExtensionData;
+use graph::{
+    ConnectionLayer, CreateNodeInput, Edge, Layer, Node, NodeProgress, NoteType, NoteTypeInput,
+    RelationKind, WorldConfig,
+};
+use pack_registry::{
+    GitHubPackSourceInput, LocalPackPathProbe, LocalPackSourceInput, PackRegistryEntry,
+};
+use scheduler::{ReviewEvent, SchedulerDescriptor};
 use source_pack::{SourcePackCompileResult, SourcePackDiagnostics, SourcePackProbeResult};
+use world_registry::{CreateLocalWorldInput, ScanRoot, WorldPackInfo};
 
 // ---------------------------------------------------------------------------
 // DB state — initialized once in setup, shared across all resolver calls.
@@ -34,6 +46,24 @@ use source_pack::{SourcePackCompileResult, SourcePackDiagnostics, SourcePackProb
 
 type DbState = Arc<Mutex<Connection>>;
 
+#[cfg(test)]
+mod binding_tests {
+    use super::*;
+    #[test]
+    fn export_bindings() {
+        let _ = taurpc::create_ipc_handler::<_, tauri::Wry>(ApiImpl.into_handler());
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/bindings.ts");
+        let source = std::fs::read_to_string(&path).unwrap();
+        let normalized = source
+            .lines()
+            .map(str::trim_end)
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        std::fs::write(path, normalized).unwrap();
+    }
+}
+
 static DB: OnceLock<DbState> = OnceLock::new();
 
 fn db() -> &'static DbState {
@@ -41,250 +71,29 @@ fn db() -> &'static DbState {
         .expect("DB not initialized — setup() has not run yet")
 }
 
+async fn with_db<T: Send + 'static>(
+    operation: impl FnOnce(&Connection) -> T + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(move || {
+        let connection = db().blocking_lock();
+        operation(&connection)
+    })
+    .await
+    .map_err(|error| format!("Database worker failed: {error}"))
+}
+
 fn ensure_starter_pack(local_worlds_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let starter_dir = local_worlds_dir.join("starter-example");
-    let starter_source = starter_dir.join("pack.toml");
-    let starter_pack = starter_dir.join("pack.json");
-    if starter_source.exists() && starter_pack.exists() {
+    let starter = local_worlds_dir.join("starter-example");
+    if starter.join("pack.toml").exists() {
         return Ok(());
     }
-
-    fs::create_dir_all(&starter_dir)?;
-    fs::create_dir_all(starter_dir.join("note-types"))?;
-    fs::create_dir_all(starter_dir.join("relation-kinds"))?;
-    fs::create_dir_all(starter_dir.join("layers"))?;
-    fs::create_dir_all(starter_dir.join("connection-layers"))?;
-    fs::create_dir_all(starter_dir.join("groups"))?;
-    fs::create_dir_all(starter_dir.join("nodes"))?;
-    fs::write(
-        &starter_source,
-        r#"version = "source-v1"
-
-[world]
-id = "starter-example"
-name = "Starter Example"
-description = "A tiny example world shipped into app data as a local starter pack."
-root_node = "welcome"
-default_note_type = "starter-concept"
-
-[authoring]
-default_group = "core"
-default_layer = "main"
-
-[layout]
-mode = "force"
-node_spacing = 7.0
-group_spacing = 18.0
-focus_child_radius = 8.0
-allow_explicit_positions = true
-
-[build]
-emit_runtime_pack = true
-runtime_pack_version = "2"
-"#,
+    concept_pack::scaffold::create(
+        &starter,
+        "starter-example",
+        "Start exploring",
+        Some("A small space to make your own."),
+        true,
     )?;
-    fs::write(
-        starter_dir.join("theme.toml"),
-        r##"[node_types.concept]
-color = "#8fb3ff"
-emissive = "#314e93"
-radius = 1.0
-"##,
-    )?;
-    fs::write(
-        starter_dir.join("groups").join("core.toml"),
-        r##"id = "core"
-label = "Core"
-
-[style]
-color = "#38bdf8"
-emissive = "#155e75"
-"##,
-    )?;
-    fs::write(
-        starter_dir.join("layers").join("main.toml"),
-        r#"id = "main"
-label = "Main"
-"#,
-    )?;
-    fs::write(
-        starter_dir.join("connection-layers").join("all-links.toml"),
-        r##"id = "all-links"
-label = "All links"
-
-[style]
-color = "#5dd6ff"
-width = 2.4
-"##,
-    )?;
-    fs::write(
-        starter_dir.join("relation-kinds").join("rel-explains.toml"),
-        "id = \"rel-explains\"\nlabel = \"Explains\"\ndirected = true\ndefault_weight = 1.0\n",
-    )?;
-    fs::write(
-        starter_dir.join("relation-kinds").join("rel-next.toml"),
-        "id = \"rel-next\"\nlabel = \"Next\"\ndirected = true\ndefault_weight = 1.0\n",
-    )?;
-    fs::write(
-        starter_dir.join("note-types").join("starter-concept.toml"),
-        r#"id = "starter-concept"
-name = "Starter Concept"
-is_default = true
-
-[[fields]]
-key = "Summary"
-label = "Summary"
-type = "string"
-widget = "text"
-
-[[fields]]
-key = "Why"
-label = "Why"
-type = "string"
-widget = "markdown"
-
-[[fields]]
-key = "Example"
-label = "Example"
-type = "string"
-widget = "code"
-
-[[fields]]
-key = "Pitfall"
-label = "Pitfall"
-type = "string"
-widget = "markdown"
-
-[[pages]]
-id = "overview"
-label = "Overview"
-kind = "content"
-fields = ["Summary", "Why", "Pitfall"]
-
-[[pages]]
-id = "example"
-label = "Example"
-kind = "content"
-fields = ["Example"]
-
-[[pages]]
-id = "connections"
-label = "Connections"
-kind = "built_in"
-source = "connections"
-"#,
-    )?;
-    fs::write(
-        starter_dir.join("nodes").join("welcome.md"),
-        r#"+++
-id = "welcome"
-title = "Welcome"
-node_type = "concept"
-note_type = "starter-concept"
-group = "core"
-layer = "main"
-tags = ["starter"]
-
-[placement]
-x = 0.0
-y = 0.0
-z = 0.0
-locked = true
-
-[[links]]
-to = "graph-basics"
-relation = "rel-explains"
-layers = ["all-links"]
-+++
-
-# Summary
-This starter world shows the basic reading flow of Concept.
-
-# Why
-Use it as a small sanity-check world before installing larger packs from GitHub.
-
-# Example
-Open Welcome, move to Connections, then inspect Graph basics.
-
-# Pitfall
-Treating the starter pack as real content instead of a template will limit the map.
-"#,
-    )?;
-    fs::write(
-        starter_dir.join("nodes").join("graph-basics.md"),
-        r#"+++
-id = "graph-basics"
-title = "Graph basics"
-node_type = "concept"
-note_type = "starter-concept"
-group = "core"
-layer = "main"
-tags = ["starter"]
-
-[placement]
-x = 4.0
-y = 0.0
-z = -1.5
-locked = true
-
-[[links]]
-to = "install-packs"
-relation = "rel-next"
-layers = ["all-links"]
-+++
-
-# Summary
-Nodes carry ideas, and links tell you how to move through them.
-
-# Why
-A small graph teaches the viewer and navigation model without content overload.
-
-# Example
-Welcome -> Graph basics -> Install packs
-
-# Pitfall
-Raw links without explanation make a map feel mechanical.
-"#,
-    )?;
-    fs::write(
-        starter_dir.join("nodes").join("install-packs.md"),
-        r#"+++
-id = "install-packs"
-title = "Install packs"
-node_type = "concept"
-note_type = "starter-concept"
-group = "core"
-layer = "main"
-tags = ["starter"]
-
-[placement]
-x = 8.0
-y = 0.0
-z = 1.5
-locked = true
-+++
-
-# Summary
-Open the pack library, add GitHub sources there, then pull them into your local pack library.
-
-# Why
-Runtime packs now come from app data, not bundled domains in the repo.
-
-# Example
-Projects -> Pack library -> Add source -> Pull -> Open project
-
-# Pitfall
-Expecting repo domains to appear at runtime will not work anymore.
-"#,
-    )?;
-
-    let compile_result = source_pack::compile_source_pack_json_from_path(&starter_dir)
-        .map_err(|err| format!("Failed to compile starter source pack: {err}"))?;
-    if compile_result.diagnostics.iter().any(|item| item.severity == "error") {
-        return Err(format!("Starter source pack has validation errors").into());
-    }
-    fs::write(&starter_pack, compile_result.pack_json)?;
-
     Ok(())
 }
 
@@ -294,6 +103,33 @@ Expecting repo domains to appear at runtime will not work anymore.
 
 #[taurpc::procedures(export_to = "../src/bindings.ts")]
 trait GraphApi {
+    async fn import_media(path: String) -> Result<AssetReceipt, String>;
+    async fn get_media_data(asset_id: String) -> Result<String, String>;
+    async fn preview_workspace_update(path: String) -> Result<PackUpdatePreview, String>;
+    async fn apply_workspace_update(
+        preview_id: String,
+        resolutions: Vec<ConflictResolution>,
+    ) -> Result<WorkspaceState, String>;
+    async fn export_source_workspace(path: String) -> Result<(), String>;
+    async fn export_workspace(path: String) -> Result<(), String>;
+    async fn copy_notes(input: CopyNotesInput) -> Result<CopyNotesReceipt, String>;
+    async fn get_source_conflicts() -> Result<Vec<SourceConflict>, String>;
+    async fn resolve_source_conflict(id: String, use_file: bool) -> Result<WorkspaceState, String>;
+    async fn get_workspace_state() -> Result<WorkspaceState, String>;
+    async fn get_content_history() -> Result<Vec<RevisionSummary>, String>;
+    async fn get_revision_diff(revision_id: String) -> Result<workspace::RevisionDiff, String>;
+    async fn create_checkpoint(label: String) -> Result<WorkspaceState, String>;
+    async fn restore_revision(
+        revision_id: String,
+        expected_revision: String,
+    ) -> Result<WorkspaceState, String>;
+    async fn save_node_document(
+        input: NodeDocumentInput,
+    ) -> Result<NodeDocumentReceipt, concept_domain::AppFailure>;
+    async fn save_recovery_draft(node_id: String, document: String) -> Result<(), String>;
+    async fn get_recovery_draft(node_id: String) -> Result<Option<String>, String>;
+    async fn set_subset(input: SubsetInput) -> Result<(), String>;
+    async fn refresh_workspace_sources() -> Result<WorkspaceState, String>;
     // Layers
     async fn get_layers() -> Result<Vec<Layer>, String>;
     async fn get_world_config() -> Result<Option<WorldConfig>, String>;
@@ -368,19 +204,34 @@ trait GraphApi {
     async fn create_local_world(input: CreateLocalWorldInput) -> Result<WorldPackInfo, String>;
     async fn select_world(world_id: String) -> Result<(), String>;
     async fn reload_active_world() -> Result<(), String>;
-    async fn add_github_pack_source(input: GitHubPackSourceInput) -> Result<PackRegistryEntry, String>;
-    async fn add_local_pack_source(input: LocalPackSourceInput) -> Result<PackRegistryEntry, String>;
+    async fn add_github_pack_source(
+        input: GitHubPackSourceInput,
+    ) -> Result<PackRegistryEntry, String>;
+    async fn add_local_pack_source(
+        input: LocalPackSourceInput,
+    ) -> Result<PackRegistryEntry, String>;
     async fn list_anki_decks(base_url: Option<String>) -> Result<Vec<String>, String>;
     async fn inspect_anki_deck(input: AnkiDeckInspectInput) -> Result<AnkiDeckProbe, String>;
-    async fn add_anki_pack_source(input: AnkiConnectPackSourceInput) -> Result<PackRegistryEntry, String>;
+    async fn add_anki_pack_source(
+        input: AnkiConnectPackSourceInput,
+    ) -> Result<PackRegistryEntry, String>;
     async fn inspect_local_pack_path(path: String) -> Result<LocalPackPathProbe, String>;
     async fn probe_source_pack(path: String) -> Result<SourcePackProbeResult, String>;
     async fn compile_source_pack(path: String) -> Result<SourcePackCompileResult, String>;
     async fn validate_source_pack(path: String) -> Result<SourcePackDiagnostics, String>;
     async fn export_runtime_pack_from_source(path: String, out_path: String) -> Result<(), String>;
-    async fn update_pack_source(id: String, input: GitHubPackSourceInput) -> Result<PackRegistryEntry, String>;
-    async fn update_local_pack_source(id: String, input: LocalPackSourceInput) -> Result<PackRegistryEntry, String>;
-    async fn update_anki_pack_source(id: String, input: AnkiConnectPackSourceInput) -> Result<PackRegistryEntry, String>;
+    async fn update_pack_source(
+        id: String,
+        input: GitHubPackSourceInput,
+    ) -> Result<PackRegistryEntry, String>;
+    async fn update_local_pack_source(
+        id: String,
+        input: LocalPackSourceInput,
+    ) -> Result<PackRegistryEntry, String>;
+    async fn update_anki_pack_source(
+        id: String,
+        input: AnkiConnectPackSourceInput,
+    ) -> Result<PackRegistryEntry, String>;
     async fn remove_pack_source(id: String) -> Result<(), String>;
     async fn delete_local_world(pack_path: String) -> Result<(), String>;
     async fn install_pack_source(id: String) -> Result<PackRegistryEntry, String>;
@@ -397,19 +248,139 @@ struct ApiImpl;
 
 #[taurpc::resolvers]
 impl GraphApi for ApiImpl {
+    async fn get_revision_diff(
+        self,
+        revision_id: String,
+    ) -> Result<workspace::RevisionDiff, String> {
+        with_db(move |conn| workspace::revision_diff(conn, &revision_id).map_err(|e| e.to_string()))
+            .await?
+    }
+    async fn import_media(self, path: String) -> Result<AssetReceipt, String> {
+        with_db(move |conn| media::import(conn, &path).map_err(|e| e.to_string())).await?
+    }
+
+    async fn get_media_data(self, asset_id: String) -> Result<String, String> {
+        with_db(move |conn| media::data_uri(conn, &asset_id).map_err(|e| e.to_string())).await?
+    }
+
+    async fn export_source_workspace(self, path: String) -> Result<(), String> {
+        with_db(move |conn| {
+            pack_operations::export_source(conn, std::path::Path::new(&path))
+                .map_err(|e| e.to_string())
+        })
+        .await?
+    }
+
+    async fn preview_workspace_update(self, path: String) -> Result<PackUpdatePreview, String> {
+        with_db(move |conn| pack_operations::preview_update(conn, &path).map_err(|e| e.to_string()))
+            .await?
+    }
+
+    async fn apply_workspace_update(
+        self,
+        preview_id: String,
+        resolutions: Vec<ConflictResolution>,
+    ) -> Result<WorkspaceState, String> {
+        with_db(move |conn| {
+            pack_operations::apply_update(conn, &preview_id, resolutions).map_err(|e| e.to_string())
+        })
+        .await?
+    }
+
+    async fn export_workspace(self, path: String) -> Result<(), String> {
+        with_db(move |conn| {
+            pack_operations::export_runtime(conn, std::path::Path::new(&path))
+                .map_err(|e| e.to_string())
+        })
+        .await?
+    }
+
+    async fn copy_notes(self, input: CopyNotesInput) -> Result<CopyNotesReceipt, String> {
+        with_db(move |conn| pack_operations::copy_notes(conn, input).map_err(|e| e.to_string()))
+            .await?
+    }
+
+    async fn get_source_conflicts(self) -> Result<Vec<SourceConflict>, String> {
+        with_db(move |conn| workspace::source_conflicts(conn).map_err(|e| e.to_string())).await?
+    }
+
+    async fn resolve_source_conflict(
+        self,
+        id: String,
+        use_file: bool,
+    ) -> Result<WorkspaceState, String> {
+        with_db(move |conn| {
+            workspace::resolve_source(conn, &id, use_file).map_err(|e| e.to_string())
+        })
+        .await?
+    }
+
+    async fn get_workspace_state(self) -> Result<WorkspaceState, String> {
+        with_db(move |conn| workspace::state(conn).map_err(|e| e.to_string())).await?
+    }
+
+    async fn get_content_history(self) -> Result<Vec<RevisionSummary>, String> {
+        with_db(move |conn| workspace::revisions(conn).map_err(|e| e.to_string())).await?
+    }
+
+    async fn create_checkpoint(self, label: String) -> Result<WorkspaceState, String> {
+        with_db(move |conn| workspace::checkpoint(conn, &label).map_err(|e| e.to_string())).await?
+    }
+
+    async fn restore_revision(
+        self,
+        revision_id: String,
+        expected_revision: String,
+    ) -> Result<WorkspaceState, String> {
+        with_db(move |conn| {
+            workspace::restore(conn, &revision_id, &expected_revision).map_err(|e| e.to_string())
+        })
+        .await?
+    }
+
+    async fn save_node_document(
+        self,
+        input: NodeDocumentInput,
+    ) -> Result<NodeDocumentReceipt, concept_domain::AppFailure> {
+        with_db(move |conn| workspace::save_document(conn, input))
+            .await
+            .map_err(|e| concept_domain::AppFailure::Io {
+                operation: e,
+                retryable: true,
+            })?
+    }
+
+    async fn save_recovery_draft(self, node_id: String, document: String) -> Result<(), String> {
+        with_db(move |conn| {
+            workspace::save_recovery_draft(conn, &node_id, &document).map_err(|e| e.to_string())
+        })
+        .await?
+    }
+
+    async fn get_recovery_draft(self, node_id: String) -> Result<Option<String>, String> {
+        with_db(move |conn| workspace::recovery_draft(conn, &node_id).map_err(|e| e.to_string()))
+            .await?
+    }
+
+    async fn set_subset(self, input: SubsetInput) -> Result<(), String> {
+        with_db(move |conn| workspace::set_subset(conn, input).map_err(|e| e.to_string())).await?
+    }
+
+    async fn refresh_workspace_sources(self) -> Result<WorkspaceState, String> {
+        with_db(move |conn| workspace::refresh_sources(conn).map_err(|e| e.to_string())).await?
+    }
+
     async fn get_layers(self) -> Result<Vec<Layer>, String> {
-        let conn = db().lock().await;
-        graph::query_layers(&conn).map_err(|e| e.to_string())
+        with_db(move |conn| graph::query_layers(conn).map_err(|e| e.to_string())).await?
     }
 
     async fn get_world_config(self) -> Result<Option<WorldConfig>, String> {
-        let conn = db().lock().await;
-        graph::query_world_config(&conn).map_err(|e| e.to_string())
+        with_db(move |conn| graph::query_world_config(conn).map_err(|e| e.to_string())).await?
     }
 
     async fn get_world_packs(self) -> Result<Vec<WorldPackInfo>, String> {
-        let conn = db().lock().await;
-        world_registry::list_world_packs(&conn).map_err(|e| e.to_string())
+        with_db(move |conn| world_registry::list_world_packs(conn).map_err(|e| e.to_string()))
+            .await?
     }
 
     async fn get_pack_registry(self) -> Result<Vec<PackRegistryEntry>, String> {
@@ -417,18 +388,21 @@ impl GraphApi for ApiImpl {
     }
 
     async fn get_relation_kinds(self) -> Result<Vec<RelationKind>, String> {
-        let conn = db().lock().await;
-        graph::query_relation_kinds(&conn).map_err(|e| e.to_string())
+        with_db(move |conn| graph::query_relation_kinds(conn).map_err(|e| e.to_string())).await?
     }
 
     async fn get_connection_layers(self) -> Result<Vec<ConnectionLayer>, String> {
-        let conn = db().lock().await;
-        graph::query_connection_layers(&conn).map_err(|e| e.to_string())
+        with_db(move |conn| graph::query_connection_layers(conn).map_err(|e| e.to_string())).await?
     }
 
     async fn create_layer(self, name: String, display_order: i32) -> Result<Layer, String> {
-        let conn = db().lock().await;
-        graph::insert_layer(&conn, &name, display_order).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Create layer", |conn| {
+                graph::insert_layer(conn, &name, display_order)
+            })
+            .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn create_connection_layer(
@@ -438,44 +412,53 @@ impl GraphApi for ApiImpl {
         display_order: i32,
         metadata: Option<String>,
     ) -> Result<ConnectionLayer, String> {
-        let conn = db().lock().await;
-        graph::insert_connection_layer(&conn, id.as_deref(), &name, display_order, metadata.as_deref())
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Create relation layer", |conn| {
+                graph::insert_connection_layer(
+                    conn,
+                    id.as_deref(),
+                    &name,
+                    display_order,
+                    metadata.as_deref(),
+                )
+            })
             .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn get_nodes(self, layer_id: String) -> Result<Vec<Node>, String> {
-        let conn = db().lock().await;
-        graph::query_nodes(&conn, &layer_id).map_err(|e| e.to_string())
+        with_db(move |conn| graph::query_nodes(conn, &layer_id).map_err(|e| e.to_string())).await?
     }
 
     async fn create_node(self, input: CreateNodeInput) -> Result<Node, String> {
-        let conn = db().lock().await;
-        graph::insert_node(&conn, input).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Create note", |conn| graph::insert_node(conn, input))
+                .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn mark_learned(self, id: String, learned: bool) -> Result<Node, String> {
-        let conn = db().lock().await;
-        graph::set_learned(&conn, &id, learned).map_err(|e| e.to_string())
+        with_db(move |conn| graph::set_learned(conn, &id, learned).map_err(|e| e.to_string()))
+            .await?
     }
 
     async fn update_node_position(self, id: String, x: f64, y: f64, z: f64) -> Result<(), String> {
-        let conn = db().lock().await;
-        graph::set_node_position(&conn, &id, x, y, z).map_err(|e| e.to_string())
+        with_db(move |conn| graph::set_node_position(conn, &id, x, y, z).map_err(|e| e.to_string()))
+            .await?
     }
 
     async fn get_note_types(self) -> Result<Vec<NoteType>, String> {
-        let conn = db().lock().await;
-        graph::query_note_types(&conn).map_err(|e| e.to_string())
+        with_db(move |conn| graph::query_note_types(conn).map_err(|e| e.to_string())).await?
     }
 
     async fn get_note_type(self, id: String) -> Result<NoteType, String> {
-        let conn = db().lock().await;
-        graph::query_note_type(&conn, &id).map_err(|e| e.to_string())
+        with_db(move |conn| graph::query_note_type(conn, &id).map_err(|e| e.to_string())).await?
     }
 
     async fn get_node_progress(self) -> Result<Vec<NodeProgress>, String> {
-        let conn = db().lock().await;
-        graph::query_node_progress(&conn).map_err(|e| e.to_string())
+        with_db(move |conn| graph::query_node_progress(conn).map_err(|e| e.to_string())).await?
     }
 
     async fn get_scheduler_algorithms(self) -> Result<Vec<SchedulerDescriptor>, String> {
@@ -483,8 +466,7 @@ impl GraphApi for ApiImpl {
     }
 
     async fn get_review_events(self) -> Result<Vec<ReviewEvent>, String> {
-        let conn = db().lock().await;
-        scheduler::query_review_events(&conn).map_err(|e| e.to_string())
+        with_db(move |conn| scheduler::query_review_events(conn).map_err(|e| e.to_string())).await?
     }
 
     async fn get_node_extension_data(
@@ -492,8 +474,11 @@ impl GraphApi for ApiImpl {
         node_id: String,
         extension_key: Option<String>,
     ) -> Result<Vec<NodeExtensionData>, String> {
-        let conn = db().lock().await;
-        extensions::query_node_extension_data(&conn, &node_id, extension_key.as_deref()).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            extensions::query_node_extension_data(conn, &node_id, extension_key.as_deref())
+                .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn set_node_extension_data(
@@ -502,18 +487,31 @@ impl GraphApi for ApiImpl {
         extension_key: String,
         data_json: String,
     ) -> Result<NodeExtensionData, String> {
-        let conn = db().lock().await;
-        extensions::upsert_node_extension_data(&conn, &node_id, &extension_key, &data_json).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            extensions::upsert_node_extension_data(conn, &node_id, &extension_key, &data_json)
+                .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn create_note_type(self, input: NoteTypeInput) -> Result<NoteType, String> {
-        let conn = db().lock().await;
-        graph::insert_note_type(&conn, input).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Create note type", |conn| {
+                graph::insert_note_type(conn, input)
+            })
+            .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn update_note_type(self, id: String, input: NoteTypeInput) -> Result<NoteType, String> {
-        let conn = db().lock().await;
-        graph::update_note_type(&conn, &id, input).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Edit note type", |conn| {
+                graph::update_note_type(conn, &id, input)
+            })
+            .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn duplicate_note_type(
@@ -522,8 +520,13 @@ impl GraphApi for ApiImpl {
         name: String,
         world_id: Option<String>,
     ) -> Result<NoteType, String> {
-        let conn = db().lock().await;
-        graph::duplicate_note_type(&conn, &source_id, &name, world_id).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Duplicate note type", |conn| {
+                graph::duplicate_note_type(conn, &source_id, &name, world_id)
+            })
+            .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn set_node_note_type(
@@ -531,8 +534,13 @@ impl GraphApi for ApiImpl {
         node_id: String,
         note_type_id: Option<String>,
     ) -> Result<Node, String> {
-        let conn = db().lock().await;
-        graph::set_node_note_type(&conn, &node_id, note_type_id).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Change note type", |conn| {
+                graph::set_node_note_type(conn, &node_id, note_type_id)
+            })
+            .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn update_node_content(
@@ -543,13 +551,24 @@ impl GraphApi for ApiImpl {
         content_data: Option<String>,
         tags: Vec<String>,
     ) -> Result<Node, String> {
-        let conn = db().lock().await;
-        graph::update_node_content(&conn, &node_id, title, note_fields, content_data, tags).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Edit note", |conn| {
+                graph::update_node_content(conn, &node_id, title, note_fields, content_data, tags)
+            })
+            .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
-    async fn set_node_progress_status(self, node_id: String, status: String) -> Result<Node, String> {
-        let conn = db().lock().await;
-        graph::set_node_progress_status(&conn, &node_id, &status).map_err(|e| e.to_string())
+    async fn set_node_progress_status(
+        self,
+        node_id: String,
+        status: String,
+    ) -> Result<Node, String> {
+        with_db(move |conn| {
+            graph::set_node_progress_status(conn, &node_id, &status).map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn review_node(
@@ -558,8 +577,14 @@ impl GraphApi for ApiImpl {
         grade: String,
         scheduler_key: Option<String>,
     ) -> Result<Node, String> {
-        let conn = db().lock().await;
-        scheduler::review_node(&conn, &node_id, &grade, scheduler_key.as_deref()).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+            let node = scheduler::review_node(&tx, &node_id, &grade, scheduler_key.as_deref())
+                .map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+            Ok(node)
+        })
+        .await?
     }
 
     async fn create_edge(
@@ -569,65 +594,97 @@ impl GraphApi for ApiImpl {
         edge_type: String,
         connection_layer_id: Option<String>,
     ) -> Result<Edge, String> {
-        let conn = db().lock().await;
-        graph::insert_edge_with_relation(
-            &conn,
-            &source_id,
-            &target_id,
-            &edge_type,
-            None,
-            connection_layer_id.as_deref(),
-        )
-        .map_err(|e| e.to_string())
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Create relation", |conn| {
+                graph::insert_edge_with_relation(
+                    conn,
+                    &source_id,
+                    &target_id,
+                    &edge_type,
+                    None,
+                    connection_layer_id.as_deref(),
+                )
+            })
+            .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn delete_edge(self, id: String) -> Result<(), String> {
-        let conn = db().lock().await;
-        graph::remove_edge(&conn, &id).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Delete relation", |conn| {
+                graph::remove_edge(conn, &id)
+            })
+            .map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn seed_sample_data(self) -> Result<(), String> {
-        let conn = db().lock().await;
-        graph::seed_sample_data(&conn).map_err(|e| e.to_string())
+        with_db(move |conn| graph::seed_sample_data(conn).map_err(|e| e.to_string())).await?
     }
 
     async fn reset_data(self, reseed: Option<bool>) -> Result<(), String> {
-        let conn = db().lock().await;
-        graph::reset_data(&conn, reseed.unwrap_or(true)).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            let _ = reseed;
+            let _ = conn;
+            Err("Use content history to restore a pack. Destructive reset is disabled.".into())
+        })
+        .await?
     }
 
-    async fn create_local_world(self, input: CreateLocalWorldInput) -> Result<WorldPackInfo, String> {
-        let conn = db().lock().await;
-        world_registry::create_local_world(&conn, input).map_err(|e| e.to_string())
+    async fn create_local_world(
+        self,
+        input: CreateLocalWorldInput,
+    ) -> Result<WorldPackInfo, String> {
+        with_db(move |conn| {
+            world_registry::create_local_world(conn, input).map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn select_world(self, world_id: String) -> Result<(), String> {
-        let conn = db().lock().await;
-        world_registry::select_world(&conn, &world_id).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            world_registry::select_world(conn, &world_id).map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn reload_active_world(self) -> Result<(), String> {
-        let conn = db().lock().await;
-        world_registry::reload_active_world(&conn).map_err(|e| e.to_string())
+        with_db(move |conn| world_registry::reload_active_world(conn).map_err(|e| e.to_string()))
+            .await?
     }
 
-    async fn add_github_pack_source(self, input: GitHubPackSourceInput) -> Result<PackRegistryEntry, String> {
+    async fn add_github_pack_source(
+        self,
+        input: GitHubPackSourceInput,
+    ) -> Result<PackRegistryEntry, String> {
         pack_registry::add_github_pack_source(input).map_err(|e| e.to_string())
     }
 
-    async fn add_local_pack_source(self, input: LocalPackSourceInput) -> Result<PackRegistryEntry, String> {
+    async fn add_local_pack_source(
+        self,
+        input: LocalPackSourceInput,
+    ) -> Result<PackRegistryEntry, String> {
         pack_registry::add_local_pack_source(input).map_err(|e| e.to_string())
     }
 
     async fn list_anki_decks(self, base_url: Option<String>) -> Result<Vec<String>, String> {
-        pack_registry::list_anki_decks(base_url.as_deref()).await.map_err(|e| e.to_string())
+        pack_registry::list_anki_decks(base_url.as_deref())
+            .await
+            .map_err(|e| e.to_string())
     }
 
     async fn inspect_anki_deck(self, input: AnkiDeckInspectInput) -> Result<AnkiDeckProbe, String> {
-        pack_registry::inspect_anki_deck(input).await.map_err(|e| e.to_string())
+        pack_registry::inspect_anki_deck(input)
+            .await
+            .map_err(|e| e.to_string())
     }
 
-    async fn add_anki_pack_source(self, input: AnkiConnectPackSourceInput) -> Result<PackRegistryEntry, String> {
+    async fn add_anki_pack_source(
+        self,
+        input: AnkiConnectPackSourceInput,
+    ) -> Result<PackRegistryEntry, String> {
         pack_registry::add_anki_pack_source(input).map_err(|e| e.to_string())
     }
 
@@ -642,34 +699,59 @@ impl GraphApi for ApiImpl {
     async fn compile_source_pack(self, path: String) -> Result<SourcePackCompileResult, String> {
         let result = source_pack::compile_source_pack_json_from_path(std::path::Path::new(&path))
             .map_err(|e| e.to_string())?;
-        if result.diagnostics.iter().any(|item| item.severity == "error") {
+        if result
+            .diagnostics
+            .iter()
+            .any(|item| item.severity == "error")
+        {
             return Err("Source pack validation failed".into());
         }
         Ok(result)
     }
 
     async fn validate_source_pack(self, path: String) -> Result<SourcePackDiagnostics, String> {
-        source_pack::validate_source_pack_from_path(std::path::Path::new(&path)).map_err(|e| e.to_string())
+        source_pack::validate_source_pack_from_path(std::path::Path::new(&path))
+            .map_err(|e| e.to_string())
     }
 
-    async fn export_runtime_pack_from_source(self, path: String, out_path: String) -> Result<(), String> {
+    async fn export_runtime_pack_from_source(
+        self,
+        path: String,
+        out_path: String,
+    ) -> Result<(), String> {
         let result = source_pack::compile_source_pack_json_from_path(std::path::Path::new(&path))
             .map_err(|e| e.to_string())?;
-        if result.diagnostics.iter().any(|item| item.severity == "error") {
+        if result
+            .diagnostics
+            .iter()
+            .any(|item| item.severity == "error")
+        {
             return Err("Source pack validation failed".into());
         }
         std::fs::write(&out_path, result.pack_json).map_err(|e| e.to_string())
     }
 
-    async fn update_pack_source(self, id: String, input: GitHubPackSourceInput) -> Result<PackRegistryEntry, String> {
+    async fn update_pack_source(
+        self,
+        id: String,
+        input: GitHubPackSourceInput,
+    ) -> Result<PackRegistryEntry, String> {
         pack_registry::update_pack_source(&id, input).map_err(|e| e.to_string())
     }
 
-    async fn update_local_pack_source(self, id: String, input: LocalPackSourceInput) -> Result<PackRegistryEntry, String> {
+    async fn update_local_pack_source(
+        self,
+        id: String,
+        input: LocalPackSourceInput,
+    ) -> Result<PackRegistryEntry, String> {
         pack_registry::update_local_pack_source(&id, input).map_err(|e| e.to_string())
     }
 
-    async fn update_anki_pack_source(self, id: String, input: AnkiConnectPackSourceInput) -> Result<PackRegistryEntry, String> {
+    async fn update_anki_pack_source(
+        self,
+        id: String,
+        input: AnkiConnectPackSourceInput,
+    ) -> Result<PackRegistryEntry, String> {
         pack_registry::update_anki_pack_source(&id, input).map_err(|e| e.to_string())
     }
 
@@ -678,20 +760,28 @@ impl GraphApi for ApiImpl {
     }
 
     async fn delete_local_world(self, pack_path: String) -> Result<(), String> {
-        let conn = db().lock().await;
-        world_registry::delete_local_world(&conn, &pack_path).map_err(|e| e.to_string())
+        with_db(move |conn| {
+            world_registry::delete_local_world(conn, &pack_path).map_err(|e| e.to_string())
+        })
+        .await?
     }
 
     async fn install_pack_source(self, id: String) -> Result<PackRegistryEntry, String> {
-        pack_registry::install_pack_source(&id).await.map_err(|e| e.to_string())
+        pack_registry::install_pack_source(&id)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     async fn refresh_pack_source(self, id: String) -> Result<PackRegistryEntry, String> {
-        pack_registry::refresh_pack_source(&id).await.map_err(|e| e.to_string())
+        pack_registry::refresh_pack_source(&id)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     async fn check_pack_source_updates(self, id: String) -> Result<PackRegistryEntry, String> {
-        pack_registry::check_pack_source_updates(&id).await.map_err(|e| e.to_string())
+        pack_registry::check_pack_source_updates(&id)
+            .await
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -703,14 +793,12 @@ impl GraphApi for ApiImpl {
 pub async fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            #[cfg(debug_assertions)]
-            {
-                let window = app.get_webview_window("main").unwrap();
-                window.open_devtools();
-            }
-
             // Open / create the SQLite database in the app data directory.
             let data_dir = app.path().app_data_dir()?;
+            #[cfg(debug_assertions)]
+            let data_dir = std::env::var_os("CONCEPT_DATA_DIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or(data_dir);
             std::fs::create_dir_all(&data_dir)?;
             let user_worlds_dir = data_dir.join("worlds");
             std::fs::create_dir_all(&user_worlds_dir)?;
@@ -720,6 +808,10 @@ pub async fn run() {
             std::fs::create_dir_all(&local_worlds_dir)?;
             ensure_starter_pack(&local_worlds_dir)?;
             let conn = Connection::open(data_dir.join("graph.db"))?;
+            let backup = data_dir.join("graph.before-workspaces.db");
+            if !backup.exists() {
+                conn.backup(rusqlite::DatabaseName::Main, &backup, None)?;
+            }
             db::init_schema(&conn)?;
             let mut scan_roots = Vec::new();
 

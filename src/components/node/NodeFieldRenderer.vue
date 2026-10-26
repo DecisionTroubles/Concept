@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { sanitizeHtml } from '@/shared/content/markdown'
 import type { Node } from '@/bindings'
 
 type NoteFieldDefinition = {
@@ -33,7 +34,7 @@ const widget = computed(() => props.field.widget || 'text')
     <div
       v-if="widget === 'html'"
       class="node-field-value node-field-value-html"
-      v-html="value || '<p>No value yet.</p>'"
+      v-html="sanitizeHtml(value || '<p>No value yet.</p>')"
     />
     <div v-else-if="widget === 'long_text'" class="node-field-value node-field-value-long">
       {{ value || 'No value yet.' }}

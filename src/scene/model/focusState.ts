@@ -1,6 +1,4 @@
-export type GraphFocusState =
-  | { mode: 'world' }
-  | { mode: 'solar'; rootNodeId: string; cursorNodeId: string }
+export type GraphFocusState = { mode: 'world' } | { mode: 'solar'; rootNodeId: string; cursorNodeId: string }
 
 export function createWorldFocusState(): GraphFocusState {
   return { mode: 'world' }

@@ -4,9 +4,6 @@ import { fileURLToPath, URL } from 'node:url'
 import AutoImport from 'unplugin-auto-import/vite'
 import Components from 'unplugin-vue-components/vite'
 import { defineConfig } from 'vite'
-import { nodePolyfills } from 'vite-plugin-node-polyfills'
-import topLevelAwait from 'vite-plugin-top-level-await'
-import vueDevTools from 'vite-plugin-vue-devtools'
 import { version as pkgVersion } from './package.json'
 
 const HOST = process.env.TAURI_DEV_HOST
@@ -18,18 +15,17 @@ if (process.env.NODE_ENV === 'production') {
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  envDir: false,
+  worker: { format: 'es' },
   plugins: [
     tailwind(),
-    topLevelAwait(),
-    nodePolyfills(),
     vue({
       template: {
         compilerOptions: {
-          isCustomElement: (tag) => tag.startsWith('Tres') && tag !== 'TresCanvas',
+          isCustomElement: tag => tag.startsWith('Tres') && tag !== 'TresCanvas',
         },
       },
     }),
-    vueDevTools(),
     AutoImport({
       imports: [
         'vue',
@@ -70,7 +66,7 @@ export default defineConfig({
         }
       : undefined,
     watch: {
-      ignored: ['**/src-tauri/**'],
+      ignored: ['**/src-tauri/**', '**/target/**', '**/crates/**', '**/.cache/**'],
     },
   },
   build: {

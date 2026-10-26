@@ -25,6 +25,7 @@ pub fn query_node_extension_data(
     node_id: &str,
     extension_key: Option<&str>,
 ) -> Result<Vec<NodeExtensionData>, AppError> {
+    concept_storage::workspace::assert_same_pack(conn, "nodes", node_id)?;
     let sql = if extension_key.is_some() {
         "SELECT id, node_id, extension_key, data_json, created_at, updated_at
          FROM node_extension_data
@@ -73,6 +74,9 @@ pub fn upsert_node_extension_data(
     extension_key: &str,
     data_json: &str,
 ) -> Result<NodeExtensionData, AppError> {
+    concept_storage::workspace::assert_same_pack(conn, "nodes", node_id)?;
+    serde_json::from_str::<serde_json::Value>(data_json)
+        .map_err(|e| AppError::Other(format!("Invalid extension data: {e}")))?;
     let now = now_ts();
     let id = conn
         .query_row(

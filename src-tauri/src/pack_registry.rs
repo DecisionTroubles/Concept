@@ -2,13 +2,16 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, USER_AGENT};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use crate::anki::{self, AnkiConnectPackSourceInput, AnkiDeckInspectInput, AnkiDeckProbe, AnkiImportConfig, AnkiNoteModelMapping};
+use crate::anki::{
+    self, AnkiConnectPackSourceInput, AnkiDeckInspectInput, AnkiDeckProbe, AnkiImportConfig,
+    AnkiNoteModelMapping,
+};
 use crate::error::AppError;
 use crate::source_pack::{self, SourcePackDiagnostic};
 use crate::world_registry::{self, WorldPackInfo};
+use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, USER_AGENT};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Clone)]
 struct RegistryPaths {
@@ -16,6 +19,8 @@ struct RegistryPaths {
     installed_dir: PathBuf,
     local_dir: PathBuf,
 }
+
+static REGISTRY_WRITER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 static REGISTRY_PATHS: OnceLock<RegistryPaths> = OnceLock::new();
 
@@ -137,7 +142,9 @@ pub fn configure(root_dir: PathBuf) -> Result<(), AppError> {
 }
 
 fn paths() -> Result<&'static RegistryPaths, AppError> {
-    REGISTRY_PATHS.get().ok_or_else(|| AppError::Other("Pack registry not configured".into()))
+    REGISTRY_PATHS
+        .get()
+        .ok_or_else(|| AppError::Other("Pack registry not configured".into()))
 }
 
 fn read_manifest() -> Result<RegistryManifest, AppError> {
@@ -155,7 +162,8 @@ fn read_manifest() -> Result<RegistryManifest, AppError> {
 fn write_manifest(manifest: &RegistryManifest) -> Result<(), AppError> {
     let path = &paths()?.registry_path;
     let raw = toml::to_string_pretty(manifest).map_err(|e| AppError::Other(e.to_string()))?;
-    fs::write(path, raw).map_err(|e| AppError::Other(e.to_string()))
+    concept_pack::writer::atomic_write(path, raw.as_bytes())
+        .map_err(|e| AppError::Other(e.to_string()))
 }
 
 fn to_pack_source(source: &RegistrySource) -> PackSource {
@@ -182,12 +190,26 @@ fn to_pack_source(source: &RegistrySource) -> PackSource {
 
 fn managed_dir_for(source: &RegistrySource) -> Result<PathBuf, AppError> {
     let paths = paths()?;
+    validate_source_id(&source.id)?;
     let root = if matches!(source.provider.as_str(), "local" | "anki-connect") {
         &paths.local_dir
     } else {
         &paths.installed_dir
     };
-    Ok(root.join(&source.id))
+    let destination = root.join(&source.id);
+    if destination.exists() {
+        let canonical_root = fs::canonicalize(root).map_err(|e| AppError::Other(e.to_string()))?;
+        let canonical_destination =
+            fs::canonicalize(&destination).map_err(|e| AppError::Other(e.to_string()))?;
+        if canonical_destination == canonical_root
+            || !canonical_destination.starts_with(&canonical_root)
+        {
+            return Err(AppError::Other(
+                "Managed pack directory escapes its root".into(),
+            ));
+        }
+    }
+    Ok(destination)
 }
 
 fn managed_pack_file_for(source: &RegistrySource) -> Result<PathBuf, AppError> {
@@ -217,7 +239,8 @@ fn slugify(value: &str) -> String {
 }
 
 fn inspect_pack_value(raw: &str) -> Result<(Option<String>, Option<String>), AppError> {
-    let value: Value = serde_json::from_str(raw).map_err(|e| AppError::Other(format!("Invalid JSON: {e}")))?;
+    let value: Value =
+        serde_json::from_str(raw).map_err(|e| AppError::Other(format!("Invalid JSON: {e}")))?;
     let version = value.get("version").and_then(Value::as_str);
     let world_id = value
         .get("world")
@@ -229,11 +252,15 @@ fn inspect_pack_value(raw: &str) -> Result<(Option<String>, Option<String>), App
         .and_then(|world| world.get("name"))
         .and_then(Value::as_str)
         .map(str::to_string);
-    if version != Some("2") {
-        return Err(AppError::Other("Unsupported pack version. Only version \"2\" is supported.".into()));
+    if !matches!(version, Some("2" | "3")) {
+        return Err(AppError::Other(
+            "Unsupported pack version. Versions 2 and 3 are supported.".into(),
+        ));
     }
     if world_id.is_none() || world_name.is_none() {
-        return Err(AppError::Other("Pack is missing world.id or world.name.".into()));
+        return Err(AppError::Other(
+            "Pack is missing world.id or world.name.".into(),
+        ));
     }
     Ok((world_id, world_name))
 }
@@ -297,16 +324,13 @@ fn resolve_local_pack_probe(input_path: &str) -> Result<LocalPackPathProbe, AppE
                     .unwrap_or("local-pack"),
             )
         });
-    let suggested_name = probe
-        .world_name
-        .clone()
-        .unwrap_or_else(|| {
-            PathBuf::from(&resolved_root_path)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("Local Pack")
-                .to_string()
-        });
+    let suggested_name = probe.world_name.clone().unwrap_or_else(|| {
+        PathBuf::from(&resolved_root_path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("Local Pack")
+            .to_string()
+    });
 
     Ok(LocalPackPathProbe {
         input_path: trimmed.to_string(),
@@ -324,7 +348,9 @@ fn resolve_local_pack_probe(input_path: &str) -> Result<LocalPackPathProbe, AppE
 }
 
 fn resolve_local_pack_path(input_path: &str) -> Result<PathBuf, AppError> {
-    Ok(PathBuf::from(resolve_local_pack_probe(input_path)?.resolved_pack_path))
+    Ok(PathBuf::from(
+        resolve_local_pack_probe(input_path)?.resolved_pack_path,
+    ))
 }
 
 pub fn inspect_local_pack_path(input_path: &str) -> Result<LocalPackPathProbe, AppError> {
@@ -332,7 +358,9 @@ pub fn inspect_local_pack_path(input_path: &str) -> Result<LocalPackPathProbe, A
 }
 
 fn local_source_root_path(input_path: &str) -> Result<PathBuf, AppError> {
-    Ok(PathBuf::from(resolve_local_pack_probe(input_path)?.resolved_root_path))
+    Ok(PathBuf::from(
+        resolve_local_pack_probe(input_path)?.resolved_root_path,
+    ))
 }
 
 fn local_source_kind(input_path: &str) -> Result<String, AppError> {
@@ -399,8 +427,14 @@ fn contents_api_url(repo: &str, path: &str, git_ref: &str) -> String {
 
 fn http_client() -> Result<reqwest::Client, AppError> {
     let mut headers = HeaderMap::new();
-    headers.insert(USER_AGENT, HeaderValue::from_static("concept-pack-registry"));
-    headers.insert(ACCEPT, HeaderValue::from_static("application/vnd.github+json"));
+    headers.insert(
+        USER_AGENT,
+        HeaderValue::from_static("concept-pack-registry"),
+    );
+    headers.insert(
+        ACCEPT,
+        HeaderValue::from_static("application/vnd.github+json"),
+    );
     reqwest::Client::builder()
         .default_headers(headers)
         .build()
@@ -480,7 +514,12 @@ async fn fetch_remote_pack(source: &RegistrySource) -> Result<(String, String), 
     Ok((pack_json, sha))
 }
 
-async fn fetch_contents_entries(client: &reqwest::Client, repo: &str, path: &str, git_ref: &str) -> Result<Vec<GitHubContentsEntry>, AppError> {
+async fn fetch_contents_entries(
+    client: &reqwest::Client,
+    repo: &str,
+    path: &str,
+    git_ref: &str,
+) -> Result<Vec<GitHubContentsEntry>, AppError> {
     let response = client
         .get(contents_api_url(repo, path, git_ref))
         .send()
@@ -502,12 +541,14 @@ async fn fetch_remote_source_pack_to_temp(source: &RegistrySource) -> Result<Pat
     let client = http_client()?;
     let git_ref = source_ref(source).to_string();
     let source_root = normalize_relative_path(&source.path);
-    let temp_root = std::env::temp_dir().join(format!("concept-source-pack-{}", uuid::Uuid::new_v4()));
+    let temp_root =
+        std::env::temp_dir().join(format!("concept-source-pack-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&temp_root).map_err(|e| AppError::Other(e.to_string()))?;
 
     let mut stack = vec![source_root.clone()];
     while let Some(current_path) = stack.pop() {
-        let entries = fetch_contents_entries(&client, &source.repo, &current_path, &git_ref).await?;
+        let entries =
+            fetch_contents_entries(&client, &source.repo, &current_path, &git_ref).await?;
         for entry in entries {
             if entry.entry_type == "dir" {
                 stack.push(entry.path.clone());
@@ -526,10 +567,9 @@ async fn fetch_remote_source_pack_to_temp(source: &RegistrySource) -> Result<Pat
             if let Some(parent) = local_path.parent() {
                 fs::create_dir_all(parent).map_err(|e| AppError::Other(e.to_string()))?;
             }
-            let download_url = entry
-                .download_url
-                .clone()
-                .ok_or_else(|| AppError::Other(format!("GitHub entry '{}' has no download URL", entry.path)))?;
+            let download_url = entry.download_url.clone().ok_or_else(|| {
+                AppError::Other(format!("GitHub entry '{}' has no download URL", entry.path))
+            })?;
             let bytes = client
                 .get(download_url)
                 .send()
@@ -547,7 +587,27 @@ async fn fetch_remote_source_pack_to_temp(source: &RegistrySource) -> Result<Pat
     Ok(temp_root)
 }
 
+fn validate_source_id(id: &str) -> Result<(), AppError> {
+    let upper = id.to_ascii_uppercase();
+    let reserved = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    if id.is_empty()
+        || id.len() > 64
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        || reserved.contains(&upper.as_str())
+    {
+        return Err(AppError::Other(
+            "Source IDs use 1–64 letters, digits, hyphens or underscores".into(),
+        ));
+    }
+    Ok(())
+}
 fn validate_github_source_input(input: &GitHubPackSourceInput) -> Result<(), AppError> {
+    validate_source_id(&input.id)?;
     if input.id.trim().is_empty() {
         return Err(AppError::Other("Source id is required".into()));
     }
@@ -555,18 +615,22 @@ fn validate_github_source_input(input: &GitHubPackSourceInput) -> Result<(), App
         return Err(AppError::Other("Source name is required".into()));
     }
     if !input.repo.contains('/') {
-        return Err(AppError::Other("GitHub repo must be in owner/repo form".into()));
+        return Err(AppError::Other(
+            "GitHub repo must be in owner/repo form".into(),
+        ));
     }
     if input.path.trim().is_empty() {
         return Err(AppError::Other("Pack folder path is required".into()));
     }
-    if input.branch.trim().is_empty() && input.pinned_ref.as_deref().unwrap_or("").trim().is_empty() {
+    if input.branch.trim().is_empty() && input.pinned_ref.as_deref().unwrap_or("").trim().is_empty()
+    {
         return Err(AppError::Other("Branch or pinned ref is required".into()));
     }
     Ok(())
 }
 
 fn validate_local_source_input(input: &LocalPackSourceInput) -> Result<(), AppError> {
+    validate_source_id(&input.id)?;
     if input.id.trim().is_empty() {
         return Err(AppError::Other("Source id is required".into()));
     }
@@ -579,13 +643,15 @@ fn validate_local_source_input(input: &LocalPackSourceInput) -> Result<(), AppEr
     let probe = resolve_local_pack_probe(input.path.trim())?;
     if probe.kind == "invalid" {
         return Err(AppError::Other(
-            diagnostics_summary(&probe.diagnostics).unwrap_or_else(|| "Local source path is invalid".into()),
+            diagnostics_summary(&probe.diagnostics)
+                .unwrap_or_else(|| "Local source path is invalid".into()),
         ));
     }
     Ok(())
 }
 
 fn validate_anki_source_input(input: &AnkiConnectPackSourceInput) -> Result<(), AppError> {
+    validate_source_id(&input.id)?;
     if input.id.trim().is_empty() {
         return Err(AppError::Other("Source id is required".into()));
     }
@@ -611,7 +677,10 @@ fn managed_pack_info(source: &RegistrySource) -> Result<Option<WorldPackInfo>, A
     } else {
         "installed"
     };
-    Ok(Some(world_registry::inspect_pack_file(&pack_path, source_kind)))
+    Ok(Some(world_registry::inspect_pack_file(
+        &pack_path,
+        source_kind,
+    )))
 }
 
 fn local_source_pack_info(source: &RegistrySource) -> Result<Option<WorldPackInfo>, AppError> {
@@ -623,9 +692,15 @@ fn local_source_pack_info(source: &RegistrySource) -> Result<Option<WorldPackInf
 }
 
 fn entry_from_source(source: &RegistrySource) -> Result<PackRegistryEntry, AppError> {
-    let pack_info = if source.provider == "local" { local_source_pack_info(source)? } else { managed_pack_info(source)? };
+    let pack_info = if source.provider == "local" {
+        local_source_pack_info(source)?
+    } else {
+        managed_pack_info(source)?
+    };
     let resolved_kind = match source.provider.as_str() {
-        "local" => resolve_local_pack_probe(source.path.trim()).ok().map(|probe| probe.kind),
+        "local" => resolve_local_pack_probe(source.path.trim())
+            .ok()
+            .map(|probe| probe.kind),
         "github" => {
             if pack_info.is_some() {
                 let install_dir = managed_dir_for(source)?;
@@ -700,7 +775,11 @@ pub fn tracked_local_source_pack_infos() -> Result<Vec<WorldPackInfo>, AppError>
     let manifest = read_manifest()?;
     let mut infos = Vec::new();
 
-    for source in manifest.sources.iter().filter(|source| source.provider == "local" && source.enabled) {
+    for source in manifest
+        .sources
+        .iter()
+        .filter(|source| source.provider == "local" && source.enabled)
+    {
         match local_source_pack_info(source) {
             Ok(Some(info)) => infos.push(info),
             Ok(None) => {
@@ -764,10 +843,18 @@ pub async fn inspect_anki_deck(input: AnkiDeckInspectInput) -> Result<AnkiDeckPr
 }
 
 pub fn add_github_pack_source(input: GitHubPackSourceInput) -> Result<PackRegistryEntry, AppError> {
+    let _writer = REGISTRY_WRITER.try_lock().map_err(|_| {
+        AppError::Other(
+            "A pack source operation is already running; retry after it finishes".into(),
+        )
+    })?;
     validate_github_source_input(&input)?;
     let mut manifest = read_manifest()?;
     if manifest.sources.iter().any(|source| source.id == input.id) {
-        return Err(AppError::Other(format!("Pack source '{}' already exists", input.id)));
+        return Err(AppError::Other(format!(
+            "Pack source '{}' already exists",
+            input.id
+        )));
     }
     let source = RegistrySource {
         id: input.id,
@@ -791,16 +878,26 @@ pub fn add_github_pack_source(input: GitHubPackSourceInput) -> Result<PackRegist
         note_model_mappings: None,
     };
     manifest.sources.push(source.clone());
-    manifest.sources.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    manifest
+        .sources
+        .sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
     write_manifest(&manifest)?;
     entry_from_source(&source)
 }
 
 pub fn add_local_pack_source(input: LocalPackSourceInput) -> Result<PackRegistryEntry, AppError> {
+    let _writer = REGISTRY_WRITER.try_lock().map_err(|_| {
+        AppError::Other(
+            "A pack source operation is already running; retry after it finishes".into(),
+        )
+    })?;
     validate_local_source_input(&input)?;
     let mut manifest = read_manifest()?;
     if manifest.sources.iter().any(|source| source.id == input.id) {
-        return Err(AppError::Other(format!("Pack source '{}' already exists", input.id)));
+        return Err(AppError::Other(format!(
+            "Pack source '{}' already exists",
+            input.id
+        )));
     }
     let source = RegistrySource {
         id: input.id,
@@ -824,16 +921,28 @@ pub fn add_local_pack_source(input: LocalPackSourceInput) -> Result<PackRegistry
         note_model_mappings: None,
     };
     manifest.sources.push(source.clone());
-    manifest.sources.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    manifest
+        .sources
+        .sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
     write_manifest(&manifest)?;
     entry_from_source(&source)
 }
 
-pub fn add_anki_pack_source(input: AnkiConnectPackSourceInput) -> Result<PackRegistryEntry, AppError> {
+pub fn add_anki_pack_source(
+    input: AnkiConnectPackSourceInput,
+) -> Result<PackRegistryEntry, AppError> {
+    let _writer = REGISTRY_WRITER.try_lock().map_err(|_| {
+        AppError::Other(
+            "A pack source operation is already running; retry after it finishes".into(),
+        )
+    })?;
     validate_anki_source_input(&input)?;
     let mut manifest = read_manifest()?;
     if manifest.sources.iter().any(|source| source.id == input.id) {
-        return Err(AppError::Other(format!("Pack source '{}' already exists", input.id)));
+        return Err(AppError::Other(format!(
+            "Pack source '{}' already exists",
+            input.id
+        )));
     }
     let source = RegistrySource {
         id: input.id,
@@ -857,12 +966,22 @@ pub fn add_anki_pack_source(input: AnkiConnectPackSourceInput) -> Result<PackReg
         note_model_mappings: input.note_model_mappings,
     };
     manifest.sources.push(source.clone());
-    manifest.sources.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    manifest
+        .sources
+        .sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
     write_manifest(&manifest)?;
     entry_from_source(&source)
 }
 
-pub fn update_pack_source(id: &str, input: GitHubPackSourceInput) -> Result<PackRegistryEntry, AppError> {
+pub fn update_pack_source(
+    id: &str,
+    input: GitHubPackSourceInput,
+) -> Result<PackRegistryEntry, AppError> {
+    let _writer = REGISTRY_WRITER.try_lock().map_err(|_| {
+        AppError::Other(
+            "A pack source operation is already running; retry after it finishes".into(),
+        )
+    })?;
     validate_github_source_input(&input)?;
     let mut manifest = read_manifest()?;
     let source = manifest
@@ -871,7 +990,9 @@ pub fn update_pack_source(id: &str, input: GitHubPackSourceInput) -> Result<Pack
         .find(|source| source.id == id)
         .ok_or_else(|| AppError::NotFound(format!("Pack source '{id}' not found")))?;
     if source.provider != "github" {
-        return Err(AppError::Other(format!("Pack source '{id}' is not a GitHub source")));
+        return Err(AppError::Other(format!(
+            "Pack source '{id}' is not a GitHub source"
+        )));
     }
     source.name = input.name;
     source.repo = input.repo;
@@ -884,7 +1005,15 @@ pub fn update_pack_source(id: &str, input: GitHubPackSourceInput) -> Result<Pack
     Ok(entry)
 }
 
-pub fn update_local_pack_source(id: &str, input: LocalPackSourceInput) -> Result<PackRegistryEntry, AppError> {
+pub fn update_local_pack_source(
+    id: &str,
+    input: LocalPackSourceInput,
+) -> Result<PackRegistryEntry, AppError> {
+    let _writer = REGISTRY_WRITER.try_lock().map_err(|_| {
+        AppError::Other(
+            "A pack source operation is already running; retry after it finishes".into(),
+        )
+    })?;
     validate_local_source_input(&input)?;
     let mut manifest = read_manifest()?;
     let source = manifest
@@ -893,7 +1022,9 @@ pub fn update_local_pack_source(id: &str, input: LocalPackSourceInput) -> Result
         .find(|source| source.id == id)
         .ok_or_else(|| AppError::NotFound(format!("Pack source '{id}' not found")))?;
     if source.provider != "local" {
-        return Err(AppError::Other(format!("Pack source '{id}' is not a local source")));
+        return Err(AppError::Other(format!(
+            "Pack source '{id}' is not a local source"
+        )));
     }
     source.name = input.name;
     source.path = input.path;
@@ -903,7 +1034,15 @@ pub fn update_local_pack_source(id: &str, input: LocalPackSourceInput) -> Result
     Ok(entry)
 }
 
-pub fn update_anki_pack_source(id: &str, input: AnkiConnectPackSourceInput) -> Result<PackRegistryEntry, AppError> {
+pub fn update_anki_pack_source(
+    id: &str,
+    input: AnkiConnectPackSourceInput,
+) -> Result<PackRegistryEntry, AppError> {
+    let _writer = REGISTRY_WRITER.try_lock().map_err(|_| {
+        AppError::Other(
+            "A pack source operation is already running; retry after it finishes".into(),
+        )
+    })?;
     validate_anki_source_input(&input)?;
     let mut manifest = read_manifest()?;
     let source = manifest
@@ -912,7 +1051,9 @@ pub fn update_anki_pack_source(id: &str, input: AnkiConnectPackSourceInput) -> R
         .find(|source| source.id == id)
         .ok_or_else(|| AppError::NotFound(format!("Pack source '{id}' not found")))?;
     if source.provider != "anki-connect" {
-        return Err(AppError::Other(format!("Pack source '{id}' is not an Anki source")));
+        return Err(AppError::Other(format!(
+            "Pack source '{id}' is not an Anki source"
+        )));
     }
     source.name = input.name;
     source.enabled = input.enabled;
@@ -928,6 +1069,11 @@ pub fn update_anki_pack_source(id: &str, input: AnkiConnectPackSourceInput) -> R
 }
 
 pub fn remove_pack_source(id: &str) -> Result<(), AppError> {
+    let _writer = REGISTRY_WRITER.try_lock().map_err(|_| {
+        AppError::Other(
+            "A pack source operation is already running; retry after it finishes".into(),
+        )
+    })?;
     let mut manifest = read_manifest()?;
     let source = manifest
         .sources
@@ -937,10 +1083,7 @@ pub fn remove_pack_source(id: &str) -> Result<(), AppError> {
         .ok_or_else(|| AppError::NotFound(format!("Pack source '{id}' not found")))?;
     manifest.sources.retain(|entry| entry.id != id);
 
-    let managed_dir = managed_dir_for(&source)?;
-    if managed_dir.exists() {
-        fs::remove_dir_all(&managed_dir).map_err(|e| AppError::Other(e.to_string()))?;
-    }
+    let _ = source;
 
     if manifest.sources.iter().any(|entry| entry.id == id) {
         return Err(AppError::NotFound(format!("Pack source '{id}' not found")));
@@ -950,10 +1093,12 @@ pub fn remove_pack_source(id: &str) -> Result<(), AppError> {
 }
 
 async fn install_source(source: &mut RegistrySource) -> Result<(), AppError> {
-    let remote_kind = remote_source_kind(source).await?;
     let sha = fetch_remote_commit_sha(source).await?;
+    let mut pinned = source.clone();
+    pinned.pinned_ref = Some(sha.clone());
+    let remote_kind = remote_source_kind(&pinned).await?;
     let pack_json = if remote_kind == "source_pack" {
-        let temp_root = fetch_remote_source_pack_to_temp(source).await?;
+        let temp_root = fetch_remote_source_pack_to_temp(&pinned).await?;
         let compile_result = source_pack::compile_source_pack_json_from_path(&temp_root)?;
         let _ = fs::remove_dir_all(&temp_root);
         if compile_result
@@ -968,14 +1113,18 @@ async fn install_source(source: &mut RegistrySource) -> Result<(), AppError> {
         }
         compile_result.pack_json
     } else if remote_kind == "runtime_pack" {
-        fetch_remote_pack(source).await?.0
+        fetch_remote_pack(&pinned).await?.0
     } else {
-        return Err(AppError::Other("Remote source has neither pack.toml nor pack.json".into()));
+        return Err(AppError::Other(
+            "Remote source has neither pack.toml nor pack.json".into(),
+        ));
     };
     let install_dir = managed_dir_for(source)?;
     fs::create_dir_all(&install_dir).map_err(|e| AppError::Other(e.to_string()))?;
     let pack_path = install_dir.join("pack.json");
-    fs::write(&pack_path, pack_json).map_err(|e| AppError::Other(e.to_string()))?;
+    let _ = concept_pack::validation::parse_runtime(&pack_json)?;
+    concept_pack::writer::atomic_write(&pack_path, pack_json.as_bytes())
+        .map_err(|e| AppError::Other(e.to_string()))?;
     let marker_path = install_dir.join("source-pack.marker");
     if remote_kind == "source_pack" {
         fs::write(&marker_path, "source_pack").map_err(|e| AppError::Other(e.to_string()))?;
@@ -984,7 +1133,10 @@ async fn install_source(source: &mut RegistrySource) -> Result<(), AppError> {
     }
     let info = world_registry::inspect_pack_file(&pack_path, "installed");
     if !info.valid {
-        return Err(AppError::Other(info.error.unwrap_or_else(|| "Installed pack is invalid".into())));
+        return Err(AppError::Other(
+            info.error
+                .unwrap_or_else(|| "Installed pack is invalid".into()),
+        ));
     }
     let now = now_ts();
     source.installed_version = Some(sha.clone());
@@ -1002,7 +1154,8 @@ fn sync_local_source(source: &mut RegistrySource) -> Result<(), AppError> {
 
     if source_kind == "invalid" {
         return Err(AppError::Other(
-            diagnostics_summary(&probe.diagnostics).unwrap_or_else(|| "Invalid local source pack".into()),
+            diagnostics_summary(&probe.diagnostics)
+                .unwrap_or_else(|| "Invalid local source pack".into()),
         ));
     }
 
@@ -1014,7 +1167,8 @@ fn sync_local_source(source: &mut RegistrySource) -> Result<(), AppError> {
             .any(|item| item.severity == "error")
         {
             return Err(AppError::Other(
-                diagnostics_summary(&result.diagnostics).unwrap_or_else(|| "Source pack validation failed".into()),
+                diagnostics_summary(&result.diagnostics)
+                    .unwrap_or_else(|| "Source pack validation failed".into()),
             ));
         }
         result.pack_json
@@ -1026,7 +1180,8 @@ fn sync_local_source(source: &mut RegistrySource) -> Result<(), AppError> {
                 source_pack_path.to_string_lossy()
             )));
         }
-        let pack_json = fs::read_to_string(&source_pack_path).map_err(|e| AppError::Other(e.to_string()))?;
+        let pack_json =
+            fs::read_to_string(&source_pack_path).map_err(|e| AppError::Other(e.to_string()))?;
         inspect_pack_value(&pack_json)?;
         pack_json
     };
@@ -1043,7 +1198,10 @@ fn sync_local_source(source: &mut RegistrySource) -> Result<(), AppError> {
     }
     let info = world_registry::inspect_pack_file(&pack_path, "local");
     if !info.valid {
-        return Err(AppError::Other(info.error.unwrap_or_else(|| "Synced local pack is invalid".into())));
+        return Err(AppError::Other(
+            info.error
+                .unwrap_or_else(|| "Synced local pack is invalid".into()),
+        ));
     }
     let now = now_ts();
     source.last_checked_at = Some(now.clone());
@@ -1085,7 +1243,10 @@ async fn sync_anki_source(source: &mut RegistrySource) -> Result<(), AppError> {
     fs::write(&pack_path, pack_json).map_err(|e| AppError::Other(e.to_string()))?;
     let info = world_registry::inspect_pack_file(&pack_path, "local");
     if !info.valid {
-        return Err(AppError::Other(info.error.unwrap_or_else(|| "Generated Anki pack is invalid".into())));
+        return Err(AppError::Other(
+            info.error
+                .unwrap_or_else(|| "Generated Anki pack is invalid".into()),
+        ));
     }
     let now = now_ts();
     source.last_checked_at = Some(now.clone());
@@ -1095,6 +1256,7 @@ async fn sync_anki_source(source: &mut RegistrySource) -> Result<(), AppError> {
 }
 
 pub async fn install_pack_source(id: &str) -> Result<PackRegistryEntry, AppError> {
+    let _writer = REGISTRY_WRITER.lock().await;
     let mut manifest = read_manifest()?;
     let source = manifest
         .sources
@@ -1135,6 +1297,7 @@ pub async fn refresh_pack_source(id: &str) -> Result<PackRegistryEntry, AppError
 }
 
 pub async fn check_pack_source_updates(id: &str) -> Result<PackRegistryEntry, AppError> {
+    let _writer = REGISTRY_WRITER.lock().await;
     let mut manifest = read_manifest()?;
     let source = manifest
         .sources
@@ -1159,7 +1322,10 @@ pub async fn check_pack_source_updates(id: &str) -> Result<PackRegistryEntry, Ap
             source.last_error = if source_pack_path.exists() {
                 None
             } else {
-                Some(format!("Local pack not found: {}", source_pack_path.to_string_lossy()))
+                Some(format!(
+                    "Local pack not found: {}",
+                    source_pack_path.to_string_lossy()
+                ))
             };
         }
         "anki-connect" => {

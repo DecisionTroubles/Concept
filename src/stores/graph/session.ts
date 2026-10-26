@@ -1,4 +1,3 @@
-import type { Ref } from 'vue'
 import type { BufferId, GraphSessionState } from '@/stores/graph/shared'
 import { graphTrace } from '@/stores/graph/debug'
 import { createWorldFocusState } from '@/scene/model/focusState'
@@ -20,7 +19,12 @@ export function createGraphSessionActions(session: GraphSessionState) {
   }
 
   function clearSelection() {
-    if (session.selectedNodeId.value === null && !session.centeredNodePanel.value && !session.nodeEditorOpen.value && !session.focusViewActive.value) {
+    if (
+      session.selectedNodeId.value === null &&
+      !session.centeredNodePanel.value &&
+      !session.nodeEditorOpen.value &&
+      !session.focusViewActive.value
+    ) {
       graphTrace('session.clearSelection.skip', {
         selectedNodeId: session.selectedNodeId.value,
         centeredNodePanel: session.centeredNodePanel.value,
@@ -40,9 +44,6 @@ export function createGraphSessionActions(session: GraphSessionState) {
     session.selectedNodeId.value = null
     session.centeredNodePanel.value = false
     session.nodeEditorOpen.value = false
-    session.focusState.value = createWorldFocusState()
-    session.focusOverlayParentSelection.value = null
-    session.focusViewVersion.value += 1
   }
 
   function requestFocus(id: string) {
@@ -57,11 +58,13 @@ export function createGraphSessionActions(session: GraphSessionState) {
 
   function toggleCenteredNodePanel() {
     if (!session.selectedNodeId.value) return
+    session.nodeEditorOpen.value = false
     session.centeredNodePanel.value = !session.centeredNodePanel.value
   }
 
   function openNodeEditor() {
     if (!session.selectedNodeId.value) return
+    session.centeredNodePanel.value = false
     session.nodeEditorOpen.value = true
   }
 
@@ -99,7 +102,6 @@ export function createGraphSessionActions(session: GraphSessionState) {
   }
 
   function openBuffer(buffer: Exclude<BufferId, 'none'>) {
-    session.packLibraryOpen.value = false
     session.activeBuffer.value = buffer
   }
 
@@ -147,6 +149,11 @@ export function createGraphSessionActions(session: GraphSessionState) {
   }
 
   function resetInteractiveState() {
+    session.focusState.value = createWorldFocusState()
+    session.focusOverlayParentSelection.value = null
+    session.focusViewVersion.value++
+    session.navigationBack.value = []
+    session.navigationForward.value = []
     clearSelection()
     session.pinnedNodeIds.value = []
     session.activeBuffer.value = 'none'

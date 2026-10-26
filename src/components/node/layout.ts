@@ -54,7 +54,6 @@ const OVERVIEW_PRIMARY_KEYS = ['summary', 'meaning', 'function', 'main', 'concep
 const OVERVIEW_SUPPORT_KEYS = ['why', 'whyitmatters', 'usage', 'when']
 const SIGNAL_KEYS = ['signals', 'mapsignals', 'tip']
 const PITFALL_KEYS = ['pitfall', 'warning', 'caution', 'note']
-const EXAMPLE_KEYS = ['example', 'examplecode', 'diagram', 'visual']
 
 export function parseJson<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback
@@ -130,30 +129,22 @@ function preferImageField(keys: string[], fieldByKey: Map<string, NoteFieldDefin
 }
 
 function candidateOverviewFields(keys: string[]): string[] {
-  const ordered = [
-    ...allMatchingKeys(keys, OVERVIEW_PRIMARY_KEYS),
-    ...allMatchingKeys(keys, OVERVIEW_SUPPORT_KEYS),
-  ]
-  return Array.from(new Set(ordered))
-}
-
-function candidateExampleFields(keys: string[], fieldByKey: Map<string, NoteFieldDefinition>): string[] {
-  const ordered = [
-    ...(preferCodeField(keys, fieldByKey) ? [preferCodeField(keys, fieldByKey)!] : []),
-    ...allMatchingKeys(keys, EXAMPLE_KEYS),
-  ]
+  const ordered = [...allMatchingKeys(keys, OVERVIEW_PRIMARY_KEYS), ...allMatchingKeys(keys, OVERVIEW_SUPPORT_KEYS)]
   return Array.from(new Set(ordered))
 }
 
 export function blocksFromLegacyPage(page: LayoutPage): LayoutBlock[] {
-  const fields = (page.sections ?? [])
-    .flatMap(section => (section.items ?? []).map(item => item.field ?? '').filter(Boolean))
+  const fields = (page.sections ?? []).flatMap(section =>
+    (section.items ?? []).map(item => item.field ?? '').filter(Boolean)
+  )
   if (fields.length === 0) return []
-  return [{
-    type: 'field_group',
-    label: page.label || 'Content',
-    fields,
-  }]
+  return [
+    {
+      type: 'field_group',
+      label: page.label || 'Content',
+      fields,
+    },
+  ]
 }
 
 export function inferFallbackContentPages(node: Node, fieldByKey: Map<string, NoteFieldDefinition>): LayoutPage[] {
@@ -168,9 +159,7 @@ export function inferFallbackContentPages(node: Node, fieldByKey: Map<string, No
   const exampleSupportField = firstMatchingKey(keys, ['usage', 'when', 'tip', 'function'])
 
   const overviewBlocks: LayoutBlock[] = []
-  const primaryOverviewFields = overviewFields.length > 0
-    ? overviewFields.slice(0, 2)
-    : keys.slice(0, 2)
+  const primaryOverviewFields = overviewFields.length > 0 ? overviewFields.slice(0, 2) : keys.slice(0, 2)
 
   if (primaryOverviewFields.length > 0) {
     overviewBlocks.push({
@@ -234,7 +223,7 @@ export function inferFallbackContentPages(node: Node, fieldByKey: Map<string, No
       type: 'image',
       label: fieldLabel(fieldByKey, imageField),
       field: imageField,
-      caption_field: firstMatchingKey(keys, ['caption']),
+      caption_field: firstMatchingKey(keys, ['caption']) ?? undefined,
     })
   } else if (keys.length > 0) {
     exampleBlocks.push({
@@ -275,7 +264,11 @@ export function inferFallbackContentPages(node: Node, fieldByKey: Map<string, No
 }
 
 export function inferFallbackBlocks(node: Node, fieldByKey: Map<string, NoteFieldDefinition>): LayoutBlock[] {
-  return inferFallbackContentPages(node, fieldByKey)[0]?.blocks ?? [{ type: 'field_group', label: 'Content', fields: ['content_data'] }]
+  return (
+    inferFallbackContentPages(node, fieldByKey)[0]?.blocks ?? [
+      { type: 'field_group', label: 'Content', fields: ['content_data'] },
+    ]
+  )
 }
 
 export function inferSummaryBlocks(node: Node, fieldByKey: Map<string, NoteFieldDefinition>): LayoutBlock[] {

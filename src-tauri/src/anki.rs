@@ -250,19 +250,78 @@ fn strip_block_tags(input: &str, tag: &str) -> String {
 fn strip_inline_event_handlers(input: &str) -> String {
     let mut output = input.to_string();
     for attr in [
-        "onabort", "onanimationend", "onanimationiteration", "onanimationstart", "onauxclick",
-        "onbeforeinput", "onblur", "oncanplay", "oncanplaythrough", "onchange", "onclick",
-        "onclose", "oncontextmenu", "oncopy", "oncuechange", "oncut", "ondblclick", "ondrag",
-        "ondragend", "ondragenter", "ondragleave", "ondragover", "ondragstart", "ondrop",
-        "ondurationchange", "onended", "onerror", "onfocus", "onfocusin", "onfocusout",
-        "onformdata", "oninput", "oninvalid", "onkeydown", "onkeypress", "onkeyup",
-        "onload", "onloadeddata", "onloadedmetadata", "onloadstart", "onmousedown",
-        "onmouseenter", "onmouseleave", "onmousemove", "onmouseout", "onmouseover",
-        "onmouseup", "onpaste", "onpause", "onplay", "onplaying", "onprogress",
-        "onratechange", "onreset", "onresize", "onscroll", "onseeked", "onseeking",
-        "onselect", "onstalled", "onsubmit", "onsuspend", "ontimeupdate", "ontoggle",
-        "ontouchcancel", "ontouchend", "ontouchmove", "ontouchstart", "ontransitionend",
-        "onvolumechange", "onwaiting", "onwheel",
+        "onabort",
+        "onanimationend",
+        "onanimationiteration",
+        "onanimationstart",
+        "onauxclick",
+        "onbeforeinput",
+        "onblur",
+        "oncanplay",
+        "oncanplaythrough",
+        "onchange",
+        "onclick",
+        "onclose",
+        "oncontextmenu",
+        "oncopy",
+        "oncuechange",
+        "oncut",
+        "ondblclick",
+        "ondrag",
+        "ondragend",
+        "ondragenter",
+        "ondragleave",
+        "ondragover",
+        "ondragstart",
+        "ondrop",
+        "ondurationchange",
+        "onended",
+        "onerror",
+        "onfocus",
+        "onfocusin",
+        "onfocusout",
+        "onformdata",
+        "oninput",
+        "oninvalid",
+        "onkeydown",
+        "onkeypress",
+        "onkeyup",
+        "onload",
+        "onloadeddata",
+        "onloadedmetadata",
+        "onloadstart",
+        "onmousedown",
+        "onmouseenter",
+        "onmouseleave",
+        "onmousemove",
+        "onmouseout",
+        "onmouseover",
+        "onmouseup",
+        "onpaste",
+        "onpause",
+        "onplay",
+        "onplaying",
+        "onprogress",
+        "onratechange",
+        "onreset",
+        "onresize",
+        "onscroll",
+        "onseeked",
+        "onseeking",
+        "onselect",
+        "onstalled",
+        "onsubmit",
+        "onsuspend",
+        "ontimeupdate",
+        "ontoggle",
+        "ontouchcancel",
+        "ontouchend",
+        "ontouchmove",
+        "ontouchstart",
+        "ontransitionend",
+        "onvolumechange",
+        "onwaiting",
+        "onwheel",
     ] {
         loop {
             let lower = output.to_ascii_lowercase();
@@ -282,12 +341,21 @@ fn strip_inline_event_handlers(input: &str) -> String {
                 if quote == '"' || quote == '\'' {
                     let quote_len = quote.len_utf8();
                     if let Some(end_rel) = value[quote_len..].find(quote) {
-                        start + attr.len() + consumed_ws + 1 + consumed_eq_ws + quote_len + end_rel + quote_len
+                        start
+                            + attr.len()
+                            + consumed_ws
+                            + 1
+                            + consumed_eq_ws
+                            + quote_len
+                            + end_rel
+                            + quote_len
                     } else {
                         start + attr.len() + consumed_ws + 1 + consumed_eq_ws + value.len()
                     }
                 } else {
-                    let end_rel = value.find(|ch: char| ch.is_whitespace() || ch == '>').unwrap_or(value.len());
+                    let end_rel = value
+                        .find(|ch: char| ch.is_whitespace() || ch == '>')
+                        .unwrap_or(value.len());
                     start + attr.len() + consumed_ws + 1 + consumed_eq_ws + end_rel
                 }
             } else {
@@ -405,7 +473,10 @@ fn extract_media_src_refs(input: &str, tag: &str) -> Vec<String> {
     refs
 }
 
-async fn retrieve_media_data_uri(base_url: &str, filename: &str) -> Result<Option<String>, AppError> {
+async fn retrieve_media_data_uri(
+    base_url: &str,
+    filename: &str,
+) -> Result<Option<String>, AppError> {
     if filename.trim().is_empty() {
         return Ok(None);
     }
@@ -418,15 +489,17 @@ async fn retrieve_media_data_uri(base_url: &str, filename: &str) -> Result<Optio
     Ok(result.map(|base64| format!("data:{};base64,{}", media_mime_type(filename), base64)))
 }
 
-async fn rewrite_media_refs(input: &str, base_url: &str, include_media: bool) -> Result<String, AppError> {
+async fn rewrite_media_refs(
+    input: &str,
+    base_url: &str,
+    include_media: bool,
+) -> Result<String, AppError> {
     let mut output = input.to_string();
 
     for filename in extract_sound_refs(input) {
         let replacement = if include_media {
             if let Some(data_uri) = retrieve_media_data_uri(base_url, &filename).await? {
-                format!(
-                    "<audio controls preload=\"none\" src=\"{data_uri}\"></audio>"
-                )
+                format!("<audio controls preload=\"none\" src=\"{data_uri}\"></audio>")
             } else {
                 format!("<p>[missing audio: {filename}]</p>")
             }
@@ -437,7 +510,10 @@ async fn rewrite_media_refs(input: &str, base_url: &str, include_media: bool) ->
     }
 
     for filename in extract_media_src_refs(input, "img") {
-        if filename.starts_with("http://") || filename.starts_with("https://") || filename.starts_with("data:") {
+        if filename.starts_with("http://")
+            || filename.starts_with("https://")
+            || filename.starts_with("data:")
+        {
             continue;
         }
         let replacement = if include_media {
@@ -449,15 +525,24 @@ async fn rewrite_media_refs(input: &str, base_url: &str, include_media: bool) ->
         } else {
             String::from("data:,image-omitted")
         };
-        output = output.replace(&format!("src=\"{filename}\""), &format!("src=\"{replacement}\""));
-        output = output.replace(&format!("src='{filename}'"), &format!("src='{replacement}'"));
+        output = output.replace(
+            &format!("src=\"{filename}\""),
+            &format!("src=\"{replacement}\""),
+        );
+        output = output.replace(
+            &format!("src='{filename}'"),
+            &format!("src='{replacement}'"),
+        );
         if !include_media && replacement == "data:,image-omitted" {
             output.push_str(&format!("<p>[image omitted: {filename}]</p>"));
         }
     }
 
     for filename in extract_media_src_refs(input, "audio") {
-        if filename.starts_with("http://") || filename.starts_with("https://") || filename.starts_with("data:") {
+        if filename.starts_with("http://")
+            || filename.starts_with("https://")
+            || filename.starts_with("data:")
+        {
             continue;
         }
         let replacement = if include_media {
@@ -469,8 +554,14 @@ async fn rewrite_media_refs(input: &str, base_url: &str, include_media: bool) ->
         } else {
             String::from("data:,audio-omitted")
         };
-        output = output.replace(&format!("src=\"{filename}\""), &format!("src=\"{replacement}\""));
-        output = output.replace(&format!("src='{filename}'"), &format!("src='{replacement}'"));
+        output = output.replace(
+            &format!("src=\"{filename}\""),
+            &format!("src=\"{replacement}\""),
+        );
+        output = output.replace(
+            &format!("src='{filename}'"),
+            &format!("src='{replacement}'"),
+        );
     }
 
     Ok(output)
@@ -491,7 +582,11 @@ fn sanitize_rendered_html(input: &str, _card_css: &str, enforce_own_styles: bool
         output = output.replace("<style", "&lt;style");
     }
 
-    let mode_class = if enforce_own_styles { "anki-rich-card source-mode" } else { "anki-rich-card clean-mode" };
+    let mode_class = if enforce_own_styles {
+        "anki-rich-card source-mode"
+    } else {
+        "anki-rich-card clean-mode"
+    };
     format!("<div class=\"{mode_class}\">{output}</div>")
 }
 
@@ -502,15 +597,24 @@ fn field_value<'a>(fields: &'a BTreeMap<String, AnkiFieldValue>, key: &str) -> O
         .filter(|value| !value.is_empty())
 }
 
-fn first_matching_field<'a>(fields: &'a BTreeMap<String, AnkiFieldValue>, keys: &[&str]) -> Option<&'a str> {
+fn first_matching_field<'a>(
+    fields: &'a BTreeMap<String, AnkiFieldValue>,
+    keys: &[&str],
+) -> Option<&'a str> {
     keys.iter().find_map(|key| field_value(fields, key))
 }
 
-fn first_present_field<'a>(fields: &'a BTreeMap<String, AnkiFieldValue>, keys: &[String]) -> Option<&'a str> {
+fn first_present_field<'a>(
+    fields: &'a BTreeMap<String, AnkiFieldValue>,
+    keys: &[String],
+) -> Option<&'a str> {
     keys.iter().find_map(|key| field_value(fields, key))
 }
 
-fn find_note_model_mapping<'a>(config: &'a AnkiImportConfig, note_type: &str) -> Option<&'a AnkiNoteModelMapping> {
+fn find_note_model_mapping<'a>(
+    config: &'a AnkiImportConfig,
+    note_type: &str,
+) -> Option<&'a AnkiNoteModelMapping> {
     config
         .note_model_mappings
         .iter()
@@ -523,7 +627,11 @@ fn preferred_mapping_for_note_type(note_type: &str) -> Option<AnkiNoteModelMappi
     }
     Some(AnkiNoteModelMapping {
         note_type: "Kiku".into(),
-        title_fields: vec!["Expression".into(), "ExpressionReading".into(), "MainDefinition".into()],
+        title_fields: vec![
+            "Expression".into(),
+            "ExpressionReading".into(),
+            "MainDefinition".into(),
+        ],
         overview_fields: AnkiOverviewFieldMapping {
             expression: Some("Expression".into()),
             reading: Some("ExpressionReading".into()),
@@ -561,7 +669,10 @@ fn html_or_empty(value: Option<&str>) -> String {
     value.map(|raw| raw.trim().to_string()).unwrap_or_default()
 }
 
-fn derive_card_content(card: &AnkiCardInfo, config: &AnkiImportConfig) -> (String, String, String, String, String, String) {
+fn derive_card_content(
+    card: &AnkiCardInfo,
+    config: &AnkiImportConfig,
+) -> (String, String, String, String, String, String) {
     let mapping = find_note_model_mapping(config, &card.model_name)
         .cloned()
         .or_else(|| preferred_mapping_for_note_type(&card.model_name));
@@ -569,34 +680,64 @@ fn derive_card_content(card: &AnkiCardInfo, config: &AnkiImportConfig) -> (Strin
         .as_ref()
         .and_then(|mapping| mapping.overview_fields.expression.as_deref())
         .and_then(|key| field_value(&card.fields, key))
-        .or_else(|| first_matching_field(
-            &card.fields,
-            &["Expression", "Front", "Word", "Vocabulary", "Kanji", "Term", "Question"],
-        ));
+        .or_else(|| {
+            first_matching_field(
+                &card.fields,
+                &[
+                    "Expression",
+                    "Front",
+                    "Word",
+                    "Vocabulary",
+                    "Kanji",
+                    "Term",
+                    "Question",
+                ],
+            )
+        });
     let reading = mapping
         .as_ref()
         .and_then(|mapping| mapping.overview_fields.reading.as_deref())
         .and_then(|key| field_value(&card.fields, key))
-        .or_else(|| first_matching_field(
-            &card.fields,
-            &["ExpressionReading", "Reading", "Kana", "Pronunciation", "ExpressionFurigana"],
-        ));
+        .or_else(|| {
+            first_matching_field(
+                &card.fields,
+                &[
+                    "ExpressionReading",
+                    "Reading",
+                    "Kana",
+                    "Pronunciation",
+                    "ExpressionFurigana",
+                ],
+            )
+        });
     let sentence = mapping
         .as_ref()
         .and_then(|mapping| mapping.overview_fields.sentence.as_deref())
         .and_then(|key| field_value(&card.fields, key))
-        .or_else(|| first_matching_field(
-            &card.fields,
-            &["Sentence", "SentenceFurigana", "Example", "ExampleSentence"],
-        ));
+        .or_else(|| {
+            first_matching_field(
+                &card.fields,
+                &["Sentence", "SentenceFurigana", "Example", "ExampleSentence"],
+            )
+        });
     let definition = mapping
         .as_ref()
         .and_then(|mapping| mapping.overview_fields.definition.as_deref())
         .and_then(|key| field_value(&card.fields, key))
-        .or_else(|| first_matching_field(
-            &card.fields,
-            &["MainDefinition", "Glossary", "Back", "Definition", "Meaning", "Translation", "Answer"],
-        ));
+        .or_else(|| {
+            first_matching_field(
+                &card.fields,
+                &[
+                    "MainDefinition",
+                    "Glossary",
+                    "Back",
+                    "Definition",
+                    "Meaning",
+                    "Translation",
+                    "Answer",
+                ],
+            )
+        });
     let misc_info = mapping
         .as_ref()
         .and_then(|mapping| mapping.overview_fields.context.as_deref())
@@ -644,10 +785,20 @@ fn derive_card_content(card: &AnkiCardInfo, config: &AnkiImportConfig) -> (Strin
         format!("Card {}", card.card_id)
     };
 
-    (title, expression_text, reading_text, sentence_text, definition_text, context_text)
+    (
+        title,
+        expression_text,
+        reading_text,
+        sentence_text,
+        definition_text,
+        context_text,
+    )
 }
 
-async fn build_rendered_views(card: &AnkiCardInfo, config: &AnkiImportConfig) -> Result<(String, String, String), AppError> {
+async fn build_rendered_views(
+    card: &AnkiCardInfo,
+    config: &AnkiImportConfig,
+) -> Result<(String, String, String), AppError> {
     let mapping = find_note_model_mapping(config, &card.model_name)
         .cloned()
         .or_else(|| preferred_mapping_for_note_type(&card.model_name));
@@ -656,17 +807,35 @@ async fn build_rendered_views(card: &AnkiCardInfo, config: &AnkiImportConfig) ->
     if let Some(mapping) = &mapping {
         for field_name in &mapping.rendered_front_fields {
             if let Some(value) = field_value(&card.fields, field_name) {
-                front.push_str(&format!("<section><h3>{}</h3>{}</section>", field_name, html_or_empty(Some(value))));
+                front.push_str(&format!(
+                    "<section><h3>{}</h3>{}</section>",
+                    field_name,
+                    html_or_empty(Some(value))
+                ));
             }
         }
     } else {
         let expression = first_matching_field(
             &card.fields,
-            &["Expression", "Front", "Word", "Vocabulary", "Kanji", "Term", "Question"],
+            &[
+                "Expression",
+                "Front",
+                "Word",
+                "Vocabulary",
+                "Kanji",
+                "Term",
+                "Question",
+            ],
         );
         let reading = first_matching_field(
             &card.fields,
-            &["ExpressionReading", "Reading", "Kana", "Pronunciation", "ExpressionFurigana"],
+            &[
+                "ExpressionReading",
+                "Reading",
+                "Kana",
+                "Pronunciation",
+                "ExpressionFurigana",
+            ],
         );
         let sentence = first_matching_field(
             &card.fields,
@@ -676,22 +845,40 @@ async fn build_rendered_views(card: &AnkiCardInfo, config: &AnkiImportConfig) ->
         let expression_audio = first_matching_field(&card.fields, &["ExpressionAudio", "Audio"]);
         let sentence_audio = first_matching_field(&card.fields, &["SentenceAudio"]);
         if !expression.unwrap_or("").trim().is_empty() {
-            front.push_str(&format!("<section><h3>Expression</h3>{}</section>", html_or_empty(expression)));
+            front.push_str(&format!(
+                "<section><h3>Expression</h3>{}</section>",
+                html_or_empty(expression)
+            ));
         }
         if !reading.unwrap_or("").trim().is_empty() {
-            front.push_str(&format!("<section><h3>Reading</h3>{}</section>", html_or_empty(reading)));
+            front.push_str(&format!(
+                "<section><h3>Reading</h3>{}</section>",
+                html_or_empty(reading)
+            ));
         }
         if !sentence.unwrap_or("").trim().is_empty() {
-            front.push_str(&format!("<section><h3>Sentence</h3>{}</section>", html_or_empty(sentence)));
+            front.push_str(&format!(
+                "<section><h3>Sentence</h3>{}</section>",
+                html_or_empty(sentence)
+            ));
         }
         if !picture.unwrap_or("").trim().is_empty() {
-            front.push_str(&format!("<section><h3>Picture</h3>{}</section>", html_or_empty(picture)));
+            front.push_str(&format!(
+                "<section><h3>Picture</h3>{}</section>",
+                html_or_empty(picture)
+            ));
         }
         if !expression_audio.unwrap_or("").trim().is_empty() {
-            front.push_str(&format!("<section><h3>Expression Audio</h3>{}</section>", html_or_empty(expression_audio)));
+            front.push_str(&format!(
+                "<section><h3>Expression Audio</h3>{}</section>",
+                html_or_empty(expression_audio)
+            ));
         }
         if !sentence_audio.unwrap_or("").trim().is_empty() {
-            front.push_str(&format!("<section><h3>Sentence Audio</h3>{}</section>", html_or_empty(sentence_audio)));
+            front.push_str(&format!(
+                "<section><h3>Sentence Audio</h3>{}</section>",
+                html_or_empty(sentence_audio)
+            ));
         }
     }
     if front.trim().is_empty() {
@@ -702,25 +889,65 @@ async fn build_rendered_views(card: &AnkiCardInfo, config: &AnkiImportConfig) ->
     if let Some(mapping) = &mapping {
         for field_name in &mapping.rendered_back_fields {
             if let Some(value) = field_value(&card.fields, field_name) {
-                back.push_str(&format!("<section><h3>{}</h3>{}</section>", field_name, html_or_empty(Some(value))));
+                back.push_str(&format!(
+                    "<section><h3>{}</h3>{}</section>",
+                    field_name,
+                    html_or_empty(Some(value))
+                ));
             }
         }
     }
     let mut remaining_fields = Vec::new();
     for (name, field) in &card.fields {
-        if ["Expression", "Front", "Word", "Vocabulary", "Kanji", "Term", "Question",
-            "ExpressionReading", "Reading", "Kana", "Pronunciation", "ExpressionFurigana",
-            "Sentence", "SentenceFurigana", "Example", "ExampleSentence",
-            "MainDefinition", "Glossary", "Back", "Definition", "Meaning", "Translation", "Answer",
-            "MiscInfo", "Context", "Source", "Tags", "Picture", "Image", "ExpressionAudio", "Audio", "SentenceAudio"]
-            .contains(&name.as_str()) {
+        if [
+            "Expression",
+            "Front",
+            "Word",
+            "Vocabulary",
+            "Kanji",
+            "Term",
+            "Question",
+            "ExpressionReading",
+            "Reading",
+            "Kana",
+            "Pronunciation",
+            "ExpressionFurigana",
+            "Sentence",
+            "SentenceFurigana",
+            "Example",
+            "ExampleSentence",
+            "MainDefinition",
+            "Glossary",
+            "Back",
+            "Definition",
+            "Meaning",
+            "Translation",
+            "Answer",
+            "MiscInfo",
+            "Context",
+            "Source",
+            "Tags",
+            "Picture",
+            "Image",
+            "ExpressionAudio",
+            "Audio",
+            "SentenceAudio",
+        ]
+        .contains(&name.as_str())
+        {
             if mapping.is_none() {
                 continue;
             }
         }
         if mapping.as_ref().is_some_and(|mapping| {
-            mapping.rendered_front_fields.iter().any(|field_name| field_name == name)
-                || mapping.rendered_back_fields.iter().any(|field_name| field_name == name)
+            mapping
+                .rendered_front_fields
+                .iter()
+                .any(|field_name| field_name == name)
+                || mapping
+                    .rendered_back_fields
+                    .iter()
+                    .any(|field_name| field_name == name)
         }) {
             continue;
         }
@@ -740,21 +967,35 @@ async fn build_rendered_views(card: &AnkiCardInfo, config: &AnkiImportConfig) ->
         back = card.answer.trim().to_string();
     }
 
-    let rewritten_front = rewrite_media_refs(&front, &config.anki_base_url, config.include_media).await?;
-    let rewritten_back = rewrite_media_refs(&back, &config.anki_base_url, config.include_media).await?;
+    let rewritten_front =
+        rewrite_media_refs(&front, &config.anki_base_url, config.include_media).await?;
+    let rewritten_back =
+        rewrite_media_refs(&back, &config.anki_base_url, config.include_media).await?;
     let css_mode = mapping
         .as_ref()
         .and_then(|mapping| mapping.css_mode.as_deref())
-        .unwrap_or(if config.enforce_own_styles { "source" } else { "clean" });
+        .unwrap_or(if config.enforce_own_styles {
+            "source"
+        } else {
+            "clean"
+        });
     let use_source_css = config.enforce_own_styles && css_mode.eq_ignore_ascii_case("source");
     Ok((
         sanitize_rendered_html(&rewritten_front, &card.css, use_source_css),
         sanitize_rendered_html(&rewritten_back, &card.css, use_source_css),
-        if use_source_css { card.css.clone() } else { String::new() },
+        if use_source_css {
+            card.css.clone()
+        } else {
+            String::new()
+        },
     ))
 }
 
-fn resolve_import_group(tags: &[String], grouping_tag_prefix: &str, deck_name: &str) -> (String, String) {
+fn resolve_import_group(
+    tags: &[String],
+    grouping_tag_prefix: &str,
+    deck_name: &str,
+) -> (String, String) {
     let prefix = grouping_tag_prefix.trim().to_ascii_lowercase();
     for tag in tags {
         let lower = tag.to_ascii_lowercase();
@@ -786,7 +1027,10 @@ fn hash_unit<T: Hash>(value: &T) -> f64 {
 fn build_positions(cards: &[ImportedCard]) -> HashMap<i64, Value> {
     let mut groups: BTreeMap<String, Vec<&ImportedCard>> = BTreeMap::new();
     for card in cards {
-        groups.entry(card.import_group.clone()).or_default().push(card);
+        groups
+            .entry(card.import_group.clone())
+            .or_default()
+            .push(card);
     }
 
     let total_groups = groups.len().max(1) as f64;
@@ -794,7 +1038,8 @@ fn build_positions(cards: &[ImportedCard]) -> HashMap<i64, Value> {
 
     for (group_index, (group, entries)) in groups.into_iter().enumerate() {
         let group_seed = hash_unit(&group);
-        let base_angle = ((group_index as f64) / total_groups) * PI * 2.0 + (group_seed - 0.5) * 0.9;
+        let base_angle =
+            ((group_index as f64) / total_groups) * PI * 2.0 + (group_seed - 0.5) * 0.9;
         let radius = 18.0 + group_seed * 11.0;
         let center_x = radius * base_angle.cos();
         let center_z = radius * base_angle.sin();
@@ -823,7 +1068,11 @@ fn build_positions(cards: &[ImportedCard]) -> HashMap<i64, Value> {
     positions
 }
 
-async fn anki_request<T: for<'de> Deserialize<'de>>(base_url: &str, action: &str, params: Value) -> Result<T, AppError> {
+async fn anki_request<T: for<'de> Deserialize<'de>>(
+    base_url: &str,
+    action: &str,
+    params: Value,
+) -> Result<T, AppError> {
     let client = Client::builder()
         .timeout(std::time::Duration::from_secs(12))
         .build()
@@ -855,7 +1104,8 @@ async fn anki_request<T: for<'de> Deserialize<'de>>(base_url: &str, action: &str
 }
 
 pub async fn list_decks(base_url: Option<&str>) -> Result<Vec<String>, AppError> {
-    let mut decks: Vec<String> = anki_request(&sanitize_base_url(base_url), "deckNames", json!({})).await?;
+    let mut decks: Vec<String> =
+        anki_request(&sanitize_base_url(base_url), "deckNames", json!({})).await?;
     decks.sort();
     Ok(decks)
 }
@@ -910,15 +1160,24 @@ pub async fn inspect_deck(input: &AnkiDeckInspectInput) -> Result<AnkiDeckProbe,
     })
 }
 
-async fn imported_cards(cards: Vec<AnkiCardInfo>, config: &AnkiImportConfig) -> Result<Vec<ImportedCard>, AppError> {
+async fn imported_cards(
+    cards: Vec<AnkiCardInfo>,
+    config: &AnkiImportConfig,
+) -> Result<Vec<ImportedCard>, AppError> {
     let mut imported = Vec::with_capacity(cards.len());
     for card in cards {
-        let (title, expression, reading, sentence, definition, context) = derive_card_content(&card, config);
+        let (title, expression, reading, sentence, definition, context) =
+            derive_card_content(&card, config);
         let (import_group, raw_group_tag) =
             resolve_import_group(&card.tags, &config.grouping_tag_prefix, &card.deck_name);
-        let raw_tag_set = card.tags.iter().map(|tag| tag.to_ascii_lowercase()).collect::<HashSet<_>>();
+        let raw_tag_set = card
+            .tags
+            .iter()
+            .map(|tag| tag.to_ascii_lowercase())
+            .collect::<HashSet<_>>();
         let due_hint = build_due_hint(&card);
-        let (rendered_front, rendered_back, rendered_css) = build_rendered_views(&card, config).await?;
+        let (rendered_front, rendered_back, rendered_css) =
+            build_rendered_views(&card, config).await?;
         imported.push(ImportedCard {
             card_id: card.card_id,
             note_id: card.note_id,
@@ -1040,7 +1299,14 @@ fn generated_note_type() -> Value {
     }])
 }
 
-fn edge(id: String, source_id: String, target_id: String, relation_id: &str, connection_layer: &str, weight: f64) -> Value {
+fn edge(
+    id: String,
+    source_id: String,
+    target_id: String,
+    relation_id: &str,
+    connection_layer: &str,
+    weight: f64,
+) -> Value {
     json!({
         "id": id,
         "source_id": source_id,
@@ -1053,7 +1319,13 @@ fn edge(id: String, source_id: String, target_id: String, relation_id: &str, con
     })
 }
 
-fn chain_edges(cards: &[&ImportedCard], relation_id: &str, layer: &str, weight: f64, prefix: &str) -> Vec<Value> {
+fn chain_edges(
+    cards: &[&ImportedCard],
+    relation_id: &str,
+    layer: &str,
+    weight: f64,
+    prefix: &str,
+) -> Vec<Value> {
     let mut out = Vec::new();
     for pair in cards.windows(2) {
         let source = pair[0];
@@ -1073,7 +1345,10 @@ fn chain_edges(cards: &[&ImportedCard], relation_id: &str, layer: &str, weight: 
 pub async fn generate_pack_json(config: &AnkiImportConfig) -> Result<String, AppError> {
     let cards = fetch_cards(&config.anki_base_url, &config.deck_name).await?;
     if cards.is_empty() {
-        return Err(AppError::Other(format!("Anki deck '{}' has no cards", config.deck_name)));
+        return Err(AppError::Other(format!(
+            "Anki deck '{}' has no cards",
+            config.deck_name
+        )));
     }
 
     let imported = imported_cards(cards, config).await?;
@@ -1140,7 +1415,10 @@ pub async fn generate_pack_json(config: &AnkiImportConfig) -> Result<String, App
     let mut by_note = BTreeMap::<i64, Vec<&ImportedCard>>::new();
     let mut by_template = BTreeMap::<String, Vec<&ImportedCard>>::new();
     for card in &imported {
-        by_group.entry(card.import_group.clone()).or_default().push(card);
+        by_group
+            .entry(card.import_group.clone())
+            .or_default()
+            .push(card);
         by_note.entry(card.note_id).or_default().push(card);
         by_template
             .entry(format!("{}::{}", card.note_type, card.template_name))
@@ -1150,7 +1428,13 @@ pub async fn generate_pack_json(config: &AnkiImportConfig) -> Result<String, App
 
     for (group, mut group_cards) in by_group {
         group_cards.sort_by_key(|card| card.card_id);
-        edges.extend(chain_edges(&group_cards, "same-group", "group", 0.78, &format!("group-{group}")));
+        edges.extend(chain_edges(
+            &group_cards,
+            "same-group",
+            "group",
+            0.78,
+            &format!("group-{group}"),
+        ));
 
         let len = group_cards.len();
         for index in 0..len {
@@ -1163,7 +1447,9 @@ pub async fn generate_pack_json(config: &AnkiImportConfig) -> Result<String, App
                 let overlap = source
                     .raw_tag_set
                     .intersection(&target.raw_tag_set)
-                    .filter(|tag| !tag.starts_with(&config.grouping_tag_prefix.to_ascii_lowercase()))
+                    .filter(|tag| {
+                        !tag.starts_with(&config.grouping_tag_prefix.to_ascii_lowercase())
+                    })
                     .next()
                     .is_some();
                 if overlap {
@@ -1186,7 +1472,13 @@ pub async fn generate_pack_json(config: &AnkiImportConfig) -> Result<String, App
             continue;
         }
         note_cards.sort_by_key(|card| card.card_id);
-        edges.extend(chain_edges(&note_cards, "same-note", "source", 0.74, &format!("note-{note_id}")));
+        edges.extend(chain_edges(
+            &note_cards,
+            "same-note",
+            "source",
+            0.74,
+            &format!("note-{note_id}"),
+        ));
     }
 
     for (template_key, mut template_cards) in by_template {

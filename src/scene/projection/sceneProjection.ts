@@ -3,12 +3,15 @@ import type { PositionedNode } from '@/composables/useForceLayout'
 import type { ConnectionLayer } from '@/bindings'
 import type { GraphFocusState } from '@/scene/model/focusState'
 import type { SceneSnapshot } from '@/scene/model/sceneSnapshot'
-import { projectFocusNodes } from '@/scene/projection/focusProjection'
+import { projectFocusNodes, type FocusViewConfig } from '@/scene/projection/focusProjection'
 import { projectVisualState } from '@/scene/projection/visualProjection'
+import { projectStructure } from '@/scene/projection/structureProjection'
 import { projectEdges } from '@/scene/projection/edgeProjection'
 
 interface SceneProjectionInput {
   positionedNodes: ComputedRef<PositionedNode[]>
+  showStructure?: ComputedRef<boolean>
+  activeLayerIds?: ComputedRef<string[]>
   focusState: ComputedRef<GraphFocusState>
   selectedNodeId: ComputedRef<string | null>
   hoveredNodeId: ComputedRef<string | null>
@@ -17,22 +20,35 @@ interface SceneProjectionInput {
   connectionLayers: ComputedRef<ConnectionLayer[]>
   hasConnectionLayers: ComputedRef<boolean>
   themeVars: ComputedRef<Record<string, string>>
-  focusViewConfig: ComputedRef<{ rings: number; ringRadius: number; maxNeighbors: number }>
+  focusViewConfig: ComputedRef<FocusViewConfig>
 }
 
 export function useSceneProjection(input: SceneProjectionInput) {
-  return computed<SceneSnapshot>(() => {
-    const focusProjection = projectFocusNodes(
-      input.positionedNodes.value,
-      input.focusState.value,
-      input.focusViewConfig.value,
+  const focusProjection = computed(() =>
+    projectFocusNodes(input.positionedNodes.value, input.focusState.value, input.focusViewConfig.value)
+  )
+  const visibleNodes = computed(() =>
+    focusProjection.value.nodes.filter(
+      node =>
+        !input.activeLayerIds ||
+        (input.focusState.value.mode === 'solar' && node.id === input.focusState.value.rootNodeId) ||
+        node.layer_ids.some(id => input.activeLayerIds!.value.includes(id))
     )
+  )
+  const edges = computed(() =>
+    projectEdges(
+      visibleNodes.value,
+      input.focusState.value,
+      input.activeConnectionLayerIds.value,
+      input.connectionLayers.value,
+      input.hasConnectionLayers.value
+    )
+  )
+  return computed<SceneSnapshot>(() => {
     const activeNodeId =
-      input.focusState.value.mode === 'solar'
-        ? input.focusState.value.cursorNodeId
-        : input.selectedNodeId.value
+      input.focusState.value.mode === 'solar' ? input.focusState.value.cursorNodeId : input.selectedNodeId.value
     const visuals = projectVisualState({
-      nodes: focusProjection.nodes,
+      nodes: visibleNodes.value,
       activeNodeId,
       hoveredNodeId: input.hoveredNodeId.value,
       pinnedNodeIds: input.pinnedNodeIds.value,
@@ -53,18 +69,11 @@ export function useSceneProjection(input: SceneProjectionInput) {
       progressStatus: visual.progressStatus,
       labelPriority: visual.labelPriority,
     }))
-    const edges = projectEdges(
-      focusProjection.nodes,
-      input.focusState.value,
-      input.activeConnectionLayerIds.value,
-      input.connectionLayers.value,
-      input.hasConnectionLayers.value,
-    )
 
     return {
-      mode: focusProjection.mode,
+      mode: focusProjection.value.mode,
       nodes,
-      edges,
+      edges: [...(input.showStructure?.value === false ? [] : projectStructure(visibleNodes.value)), ...edges.value],
       activeNodeId,
       focusRootNodeId: input.focusState.value.mode === 'solar' ? input.focusState.value.rootNodeId : null,
       hoveredNodeId: input.hoveredNodeId.value,

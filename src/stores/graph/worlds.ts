@@ -59,7 +59,7 @@ export function createGraphWorldActions(options: GraphWorldActionsOptions) {
     maybeOpenWorldPickerOnStartup()
   }
 
-  async function resetGraphData(resetData: () => Promise<void>) {
+  async function resetGraphData(resetData: () => Promise<unknown>) {
     status.isLoading.value = true
     try {
       await resetData()
@@ -72,7 +72,7 @@ export function createGraphWorldActions(options: GraphWorldActionsOptions) {
     }
   }
 
-  async function switchWorld(selectWorldRpc: (worldId: string) => Promise<void>, worldId: string) {
+  async function switchWorld(selectWorldRpc: (worldId: string) => Promise<unknown>, worldId: string) {
     status.isLoading.value = true
     try {
       await selectWorldRpc(worldId)
@@ -87,7 +87,7 @@ export function createGraphWorldActions(options: GraphWorldActionsOptions) {
     }
   }
 
-  async function reloadActiveWorld(reloadWorldRpc: () => Promise<void>) {
+  async function reloadActiveWorld(reloadWorldRpc: () => Promise<unknown>) {
     status.isLoading.value = true
     try {
       await reloadWorldRpc()

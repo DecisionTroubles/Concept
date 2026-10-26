@@ -4,6 +4,7 @@ import type { SceneSnapshot } from '@/scene/model/sceneSnapshot'
 import type { useCameraController } from '@/scene/controller/useCameraController'
 import { useSceneHudState } from '@/scene/controller/useSceneHudState'
 import { graphTrace } from '@/stores/graph/debug'
+import { frameScene } from '@/scene/controller/frameScene'
 
 export type SceneDirection = 'left' | 'right' | 'up' | 'down'
 
@@ -42,6 +43,13 @@ export function useSceneController(options: SceneControllerOptions) {
     const node = options.snapshot.value.nodes.find(item => item.id === nodeId)
     if (!node) return
     const target = new THREE.Vector3(node.x, node.y, node.z)
+    if (options.snapshot.value.focusRootNodeId === nodeId) {
+      const frame = frameScene(options.snapshot.value.nodes, window.innerWidth / window.innerHeight, 60, { target })
+      if (frame) {
+        options.cameraController.requestFocus(frame)
+        return
+      }
+    }
     const position = new THREE.Vector3(node.x + 8, node.y + 6, node.z + 12)
     options.cameraController.requestFocus({ target, position })
   }
@@ -53,18 +61,11 @@ export function useSceneController(options: SceneControllerOptions) {
       selectedNodeId: graphStore.selectedNodeId,
     })
     if (authorActive.value && connectSourceNodeId.value && connectSourceNodeId.value !== nodeId) {
-      await graphStore.createEdge(
-        connectSourceNodeId.value,
-        nodeId,
-        'Semantic',
-        activeConnectionLayerId.value
-      )
+      await graphStore.createEdge(connectSourceNodeId.value, nodeId, 'Semantic', activeConnectionLayerId.value)
       connectSourceNodeId.value = null
     }
-    if (options.snapshot.value.mode === 'solar') graphStore.selectFocusNode(nodeId)
-    else graphStore.selectNode(nodeId)
+    graphStore.focusNote(nodeId)
     hudState.setActiveNode(nodeId)
-    requestNodeFocus(nodeId)
   }
 
   function hoverNode(nodeId: string | null) {
@@ -244,38 +245,31 @@ export function useSceneController(options: SceneControllerOptions) {
       if (!best || score > best.score) best = { id: node.id, score }
     }
     if (!best) return
-    graphStore.selectFocusNode(best.id)
+    graphStore.focusNote(best.id)
     hudState.setActiveNode(best.id)
-    requestNodeFocus(best.id)
   }
 
   function selectSolarCursor(nodeId: string) {
-    graphStore.selectFocusNode(nodeId)
+    graphStore.focusNote(nodeId)
     hudState.setActiveNode(nodeId)
-    requestNodeFocus(nodeId)
   }
 
   function cycleNeighbor(next: boolean) {
     const id = hudState.cycleNeighbor(next)
     if (!id) return
-    if (graphStore.focusViewActive) graphStore.selectFocusNode(id)
-    else graphStore.selectNode(id)
-    requestNodeFocus(id)
+    graphStore.focusNote(id)
   }
 
   function jumpToNeighbor(index1Based: number) {
     const id = hudState.jumpToNeighbor(index1Based)
     if (!id) return
-    if (graphStore.focusViewActive) graphStore.selectFocusNode(id)
-    else graphStore.selectNode(id)
-    requestNodeFocus(id)
+    graphStore.focusNote(id)
   }
 
   function jumpBack() {
     const id = editorMode.jumpBack()
     if (!id) return
-    graphStore.selectNode(id)
-    requestNodeFocus(id)
+    graphStore.focusNote(id)
   }
 
   function openCenteredDetail() {
@@ -317,6 +311,10 @@ export function useSceneController(options: SceneControllerOptions) {
   }
 
   function handleEscape() {
+    if (editorMode.mode.value === 'fly') {
+      editorMode.leaveFly()
+      return
+    }
     if (connectSourceNodeId.value) {
       connectSourceNodeId.value = null
       return
@@ -329,7 +327,11 @@ export function useSceneController(options: SceneControllerOptions) {
       graphStore.closePackLibrary()
       return
     }
-    if (graphStore.focusViewActive || graphStore.selectedNodeId) {
+    if (graphStore.focusViewActive) {
+      graphStore.closeFocusView()
+      return
+    }
+    if (graphStore.selectedNodeId) {
       clearSelection()
       return
     }

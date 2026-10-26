@@ -1,35 +1,36 @@
 ﻿<script setup lang="ts">
 import { Navigation, Wind, GitBranch } from 'lucide-vue-next'
 
-const { mode } = useEditorMode()
+const { mode, toggleFly } = useEditorMode()
 </script>
 
 <template>
   <div class="mode-indicator">
-    <div :class="['mode-pill', `mode-${mode}`]">
+    <button
+      :class="['mode-pill', `mode-${mode}`]"
+      @click="toggleFly"
+      :aria-pressed="mode === 'fly'"
+      aria-label="Toggle fly mode"
+      :title="
+        mode === 'fly'
+          ? 'Fly: drag to look, WASD to move; F returns to Explore'
+          : 'Explore: drag to orbit, wheel to zoom; F enters Fly'
+      "
+    >
       <Navigation v-if="mode === 'normal'" :size="12" />
       <Wind v-else-if="mode === 'fly'" :size="12" />
       <GitBranch v-else-if="mode === 'graph'" :size="12" />
-      <span class="mode-label">{{ mode.toUpperCase() }}</span>
-    </div>
-    <div class="mode-hint">
-      <span v-if="mode === 'normal'">F=fly · G=graph · C/Space focus · Q/E overlays · B=pinned · M=map</span>
-      <span v-else-if="mode === 'fly'">WASD move · R/V vertical · Esc exit</span>
-      <span v-else-if="mode === 'graph'">Tab/1-9 · H/L orbit · J/K tilt · I/U zoom · C/Space focus · Q/E overlays</span>
+      <span class="mode-label">{{ mode === 'fly' ? 'Fly' : mode === 'author' ? 'Arrange' : 'Explore' }}</span>
+    </button>
+    <div v-if="mode === 'fly'" class="mode-hint">
+      <span>Drag to look · WASD move · R/V vertical · F/Esc exit</span>
     </div>
   </div>
 </template>
 
 <style scoped>
 .mode-indicator {
-  position: fixed;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 200;
-  pointer-events: none;
   display: flex;
-  flex-direction: column;
   align-items: center;
   gap: 6px;
 }
@@ -68,6 +69,7 @@ const { mode } = useEditorMode()
   font-size: 10px;
   color: rgba(120, 130, 170, 0.6);
   font-family: system-ui, sans-serif;
-  white-space: nowrap;
+  white-space: normal;
+  max-width: 220px;
 }
 </style>

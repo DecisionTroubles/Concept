@@ -100,7 +100,7 @@ declare global {
   export type { EditorMode } from './src/composables/useEditorMode'
   import('./src/composables/useEditorMode')
   // @ts-ignore
-  export type { PositionedNode, ClusterLayoutOptions, ForceLayoutOptions } from './src/composables/useForceLayout'
+  export type { PositionedNode, ForceLayoutOptions, ClusterLayoutOptions } from './src/composables/useForceLayout'
   import('./src/composables/useForceLayout')
   // @ts-ignore
   export type { Keybindings, GraphicsSettings, LearningSettings, FocusOverlayEntryMode, WorldSettings } from './src/composables/useSettings'

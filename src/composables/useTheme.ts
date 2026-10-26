@@ -38,8 +38,7 @@ function initializeTheme() {
 }
 
 function setTheme(id: string) {
-  if (activeThemeId.value === id) return
-  const theme = availableThemes.value.find((t) => t.id === id)
+  const theme = availableThemes.value.find(t => t.id === id)
   if (!theme) return
   activeThemeId.value = id
   applyThemeVars(theme)
@@ -50,9 +49,7 @@ function setTheme(id: string) {
   }
 }
 
-const activeTheme = computed(() =>
-  availableThemes.value.find((t) => t.id === activeThemeId.value) ?? null,
-)
+const activeTheme = computed(() => availableThemes.value.find(t => t.id === activeThemeId.value) ?? null)
 
 const canvasColor = computed(() => activeTheme.value?.vars['--app-canvas-bg'] ?? '#080b14')
 

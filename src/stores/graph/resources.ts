@@ -14,12 +14,13 @@ export interface GraphResourceActionsOptions {
 }
 
 export function createGraphResourceActions(options: GraphResourceActionsOptions) {
-  const { state, session, status, settings, resetInteractiveState } = options
+  const { state, status, settings, resetInteractiveState } = options
 
   async function loadLayers() {
     status.isLoading.value = true
     try {
       state.layers.value = await useTauRPC().get_layers()
+      state.activeLayerIds.value = state.layers.value.map(layer => layer.id)
     } catch (e) {
       status.error.value = String(e)
     } finally {
@@ -102,17 +103,13 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
       state.connectionLayers.value = await useTauRPC().get_connection_layers()
       const valid = new Set(state.connectionLayers.value.map(l => l.id))
 
-      if (!state.connectionLayerSelectionInitialized.value) {
+      if (
+        !state.connectionLayerSelectionInitialized.value ||
+        !state.activeConnectionLayerIds.value.some(id => valid.has(id))
+      ) {
         state.connectionLayerSelectionInitialized.value = true
         const saved = loadConnectionLayerSelection()
-        if (saved) {
-          state.activeConnectionLayerIds.value = saved.filter(id => valid.has(id))
-          if (state.activeConnectionLayerIds.value.length === 0 && state.connectionLayers.value[0]) {
-            state.activeConnectionLayerIds.value = [state.connectionLayers.value[0].id]
-          }
-        } else {
-          state.activeConnectionLayerIds.value = state.connectionLayers.value[0] ? [state.connectionLayers.value[0].id] : []
-        }
+        state.activeConnectionLayerIds.value = saved === null ? [...valid] : saved.filter(id => valid.has(id))
       } else {
         state.activeConnectionLayerIds.value = state.activeConnectionLayerIds.value.filter(id => valid.has(id))
       }
@@ -148,7 +145,7 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
     resetInteractiveState()
     status.isLoading.value = true
     try {
-      state.nodes.value = await useTauRPC().get_nodes(layerId)
+      state.nodes.value = await useTauRPC().get_nodes('*')
     } catch (e) {
       status.error.value = String(e)
     } finally {
@@ -177,7 +174,7 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
   async function createNode(input: CreateNodeInput) {
     try {
       const created = await useTauRPC().create_node(input)
-      if (state.activeLayerId.value === created.layer_id) {
+      if (!state.nodes.value.some(node => node.id === created.id)) {
         state.nodes.value = [...state.nodes.value, created]
       }
       return created
@@ -202,7 +199,7 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
     id: string | null,
     name: string,
     displayOrder: number,
-    metadata: string | null = null,
+    metadata: string | null = null
   ) {
     try {
       const created = await useTauRPC().create_connection_layer(id, name, displayOrder, metadata)
@@ -216,11 +213,16 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
     }
   }
 
-  async function createEdge(sourceId: string, targetId: string, edgeType: string, connectionLayerId: string | null = null) {
+  async function createEdge(
+    sourceId: string,
+    targetId: string,
+    edgeType: string,
+    connectionLayerId: string | null = null
+  ) {
     try {
       const created = await useTauRPC().create_edge(sourceId, targetId, edgeType, connectionLayerId)
       if (state.activeLayerId.value) {
-        state.nodes.value = await useTauRPC().get_nodes(state.activeLayerId.value)
+        state.nodes.value = await useTauRPC().get_nodes('*')
       }
       return created
     } catch (e) {
@@ -280,7 +282,7 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
     title: string,
     noteFields: Record<string, string>,
     contentData: string | null,
-    tags: string[],
+    tags: string[]
   ) {
     try {
       const updated = await useTauRPC().update_node_content(nodeId, title, noteFields, contentData, tags)
@@ -310,7 +312,7 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
       const updated = await useTauRPC().review_node(
         nodeId,
         grade,
-        schedulerKey ?? settings.learning.defaultSchedulerKey,
+        schedulerKey ?? settings.learning.defaultSchedulerKey
       )
       const idx = state.nodes.value.findIndex(n => n.id === nodeId)
       if (idx !== -1) state.nodes.value[idx] = updated
@@ -323,7 +325,7 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
 
   function loadConnectionLayerSelection(): string[] | null {
     try {
-      const raw = localStorage.getItem(CONNECTION_LAYER_SELECTION_KEY)
+      const raw = localStorage.getItem(`${CONNECTION_LAYER_SELECTION_KEY}:${state.worldConfig.value?.id ?? 'default'}`)
       if (!raw) return null
       const parsed = JSON.parse(raw)
       if (!Array.isArray(parsed)) return null
@@ -335,7 +337,10 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
 
   function saveConnectionLayerSelection(ids: string[]) {
     try {
-      localStorage.setItem(CONNECTION_LAYER_SELECTION_KEY, JSON.stringify(ids))
+      localStorage.setItem(
+        `${CONNECTION_LAYER_SELECTION_KEY}:${state.worldConfig.value?.id ?? 'default'}`,
+        JSON.stringify(ids)
+      )
     } catch {
       // ignore localStorage failures
     }

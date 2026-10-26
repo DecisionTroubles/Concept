@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
 import { codeToHtml } from 'shiki'
+import { renderMarkdown } from '@/shared/content/markdown'
 import type { Node, NoteType } from '@/bindings'
 import { useGraphStore } from '@/stores/graph'
 import {
@@ -20,65 +21,6 @@ const props = defineProps<{
 
 const graphStore = useGraphStore()
 
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-}
-
-function renderInlineMarkdown(value: string): string {
-  return escapeHtml(value)
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-}
-
-function markdownToHtml(value: string): string {
-  const lines = value.split(/\r?\n/)
-  const html: string[] = []
-  let inList = false
-
-  for (const rawLine of lines) {
-    const line = rawLine.trim()
-    if (!line) {
-      if (inList) {
-        html.push('</ul>')
-        inList = false
-      }
-      continue
-    }
-    if (line.startsWith('- ') || line.startsWith('* ')) {
-      if (!inList) {
-        html.push('<ul>')
-        inList = true
-      }
-      html.push(`<li>${renderInlineMarkdown(line.slice(2))}</li>`)
-      continue
-    }
-    if (inList) {
-      html.push('</ul>')
-      inList = false
-    }
-    if (line.startsWith('### ')) {
-      html.push(`<h4>${renderInlineMarkdown(line.slice(4))}</h4>`)
-      continue
-    }
-    if (line.startsWith('## ')) {
-      html.push(`<h3>${renderInlineMarkdown(line.slice(3))}</h3>`)
-      continue
-    }
-    if (line.startsWith('# ')) {
-      html.push(`<h2>${renderInlineMarkdown(line.slice(2))}</h2>`)
-      continue
-    }
-    html.push(`<p>${renderInlineMarkdown(line)}</p>`)
-  }
-
-  if (inList) html.push('</ul>')
-  return html.join('')
-}
-
 const schemaFields = computed<NoteFieldDefinition[]>(() => parseSchemaFields(props.noteType))
 
 const fieldByKey = computed(() => {
@@ -96,10 +38,12 @@ const fieldKeys = computed(() => {
   if (props.block.field) return [props.block.field]
   return []
 })
-const markdownHtml = computed(() => markdownToHtml(fieldValue(props.node, primaryField.value)))
+const markdownHtml = computed(() => renderMarkdown(fieldValue(props.node, primaryField.value)))
 const codeValue = computed(() => fieldValue(props.node, primaryField.value))
 const imageSrc = computed(() => fieldValue(props.node, primaryField.value))
-const imageCaption = computed(() => props.block.caption_field ? fieldValue(props.node, props.block.caption_field) : '')
+const imageCaption = computed(() =>
+  props.block.caption_field ? fieldValue(props.node, props.block.caption_field) : ''
+)
 const highlightedCodeHtml = ref('')
 const relationItems = computed(() =>
   props.node.connections.slice(0, effectiveCompact.value ? 4 : 8).map(conn => ({

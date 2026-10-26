@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useOrganizationControls } from '@/features/explorer/organizationControls'
 import { computed, ref, watch } from 'vue'
 import { useForceLayout } from '@/composables/useForceLayout'
 import { useTheme } from '@/composables/useTheme'
@@ -11,6 +12,7 @@ import { useSceneHudState } from '@/scene/controller/useSceneHudState'
 import { graphTrace } from '@/stores/graph/debug'
 
 const graphStore = useGraphStore()
+const organization = useOrganizationControls()
 const editorMode = useEditorMode()
 const themeState = useTheme()
 const hudState = useSceneHudState()
@@ -45,6 +47,10 @@ function numOr(obj: JsonObject, key: string, fallback: number): number {
 }
 
 const worldRoot = computed(() => parseJsonObject(graphStore.worldConfig?.config_json))
+const worldLayout = computed<JsonObject>(() => {
+  const layout = worldRoot.value.layout
+  return layout && typeof layout === 'object' && !Array.isArray(layout) ? (layout as JsonObject) : {}
+})
 const worldMetadata = computed<JsonObject>(() => {
   const metadata = worldRoot.value.metadata
   return metadata && typeof metadata === 'object' ? (metadata as JsonObject) : {}
@@ -54,9 +60,16 @@ const focusViewConfig = computed(() => {
   const raw = worldMetadata.value.focus_view
   const obj = raw && typeof raw === 'object' ? (raw as JsonObject) : {}
   return {
-    rings: Math.max(1, Math.min(3, Math.round(numOr(obj, 'rings', 1)))),
-    ringRadius: Math.max(5, numOr(obj, 'ring_radius', 8.5)),
-    maxNeighbors: Math.max(6, Math.min(48, Math.round(numOr(obj, 'max_neighbors', 18)))),
+    rings: Math.max(1, Math.min(3, Math.round(numOr(obj, 'rings', 3)))),
+    ringRadius: Math.max(4, numOr(obj, 'ring_radius', 7.5)),
+    maxNeighbors: graphStore.visibleChildLimit,
+    rootNoteIds: Array.isArray(worldMetadata.value.root_notes)
+      ? worldMetadata.value.root_notes.flatMap(id => {
+          if (typeof id !== 'string') return []
+          const node = graphStore.nodes.find(node => node.id === id || parseJsonObject(node.metadata).source_id === id)
+          return node ? [node.id] : []
+        })
+      : [],
   }
 })
 
@@ -79,16 +92,17 @@ const layoutClusterOptions = computed(() => {
 
 const { positionedNodes } = useForceLayout(
   computed(() => graphStore.nodes),
-  computed(() => layoutClusterOptions.value),
-  settled => {
-    for (const node of settled) {
-      graphStore.updateNodePosition(node.id, node.x, node.y, node.z)
-    }
-  }
+  computed(() => ({
+    ...layoutClusterOptions.value,
+    mode: worldLayout.value.mode === 'force' ? ('force' as const) : ('solar' as const),
+  })),
+  undefined
 )
 
 const snapshot = useSceneProjection({
+  showStructure: computed(() => organization.showStructure.value),
   positionedNodes: computed(() => positionedNodes.value),
+  activeLayerIds: computed(() => graphStore.activeLayerIds),
   focusState: computed(() => graphStore.focusState),
   selectedNodeId: computed(() => graphStore.selectedNodeId),
   hoveredNodeId: computed(() => hoveredNodeId.value),
@@ -116,19 +130,6 @@ watch(
     graphTrace('scene.watch.focusVersion', {
       focusVersion: graphStore.focusVersion,
       activeNodeId: snapshot.value.activeNodeId,
-    })
-    sceneController.requestNodeFocus(snapshot.value.activeNodeId)
-  },
-  { flush: 'post' }
-)
-
-watch(
-  () => graphStore.focusViewVersion,
-  () => {
-    graphTrace('scene.watch.focusViewVersion', {
-      focusViewVersion: graphStore.focusViewVersion,
-      mode: snapshot.value.mode,
-      nodeCount: snapshot.value.nodes.length,
     })
     sceneController.requestNodeFocus(snapshot.value.activeNodeId)
   },
@@ -167,7 +168,6 @@ function handleBackgroundHovered(position: { x: number; y: number; z: number } |
 function handleBackgroundClicked(position: { x: number; y: number; z: number }) {
   void sceneController.clickBackground(position)
 }
-
 </script>
 
 <template>

@@ -3,11 +3,14 @@
 /// A domain pack is a JSON file that defines a domain-agnostic world with
 /// configurable layers, nodes, relations, and edges.
 use rusqlite::{params, Connection};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::AppError;
-use crate::graph::{insert_edge_with_relation, insert_layer, insert_node, insert_note_type, CreateNodeInput, NoteTypeInput};
+use crate::graph::{
+    insert_edge_with_id, insert_layer_with_id, insert_node_with_id, insert_note_type_with_id,
+    CreateNodeInput, NoteTypeInput,
+};
+use concept_domain::scoped_id;
 
 fn now_ts() -> String {
     std::time::SystemTime::now()
@@ -16,133 +19,7 @@ fn now_ts() -> String {
         .unwrap_or_else(|_| "0".to_string())
 }
 
-#[derive(Deserialize, Serialize)]
-pub struct DomainPackV2 {
-    pub version: String,
-    pub world: PackWorldV2,
-    #[serde(default)]
-    pub note_types: Vec<PackNoteTypeV2>,
-    #[serde(default)]
-    pub relation_kinds: Vec<PackRelationKindV2>,
-    pub layers: Vec<PackLayerV2>,
-    #[serde(default)]
-    pub connection_layers: Vec<PackConnectionLayerV2>,
-    pub nodes: Vec<PackNodeV2>,
-    #[serde(default)]
-    pub edges: Vec<PackEdgeV2>,
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct PackNoteTypeV2 {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub base_note_type_id: Option<String>,
-    #[serde(default)]
-    pub fields: Vec<String>,
-    #[serde(default)]
-    pub schema_json: Value,
-    #[serde(default)]
-    pub layout_json: Value,
-    #[serde(default)]
-    pub metadata: Value,
-    #[serde(default)]
-    pub is_default: bool,
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct PackWorldV2 {
-    pub id: String,
-    pub name: String,
-    #[serde(default)]
-    pub layout: Value,
-    #[serde(default)]
-    pub metadata: Value,
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct PackRelationKindV2 {
-    pub id: String,
-    pub label: String,
-    #[serde(default)]
-    pub directed: bool,
-    #[serde(default = "default_weight")]
-    pub default_weight: f64,
-    #[serde(default)]
-    pub metadata: Value,
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct PackLayerV2 {
-    pub id: String,
-    pub name: String,
-    pub display_order: i32,
-    #[serde(default)]
-    pub node_filter: Value,
-    #[serde(default)]
-    pub edge_filter: Value,
-    #[serde(default)]
-    pub metadata: Value,
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct PackConnectionLayerV2 {
-    pub id: String,
-    pub name: String,
-    pub display_order: i32,
-    #[serde(default)]
-    pub metadata: Value,
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct PackNodeV2 {
-    pub id: String,
-    pub title: String,
-    #[serde(default)]
-    pub parent_node_id: Option<String>,
-    pub node_type: String,
-    #[serde(default)]
-    pub note_type_id: Option<String>,
-    #[serde(default)]
-    pub note_fields: Value,
-    pub content_data: Option<String>,
-    #[serde(default)]
-    pub tags: Vec<String>,
-    #[serde(default = "default_weight")]
-    pub weight: f64,
-    pub position: Option<PackNodePositionV2>,
-    #[serde(default)]
-    pub layer_membership: Vec<String>,
-    #[serde(default)]
-    pub sublayer_nodes: Vec<PackNodeV2>,
-    #[serde(default)]
-    pub metadata: Value,
-}
-
-#[derive(Clone, Deserialize, Serialize)]
-pub struct PackNodePositionV2 {
-    pub x: f64,
-    pub y: f64,
-    pub z: f64,
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct PackEdgeV2 {
-    pub id: String,
-    pub source_id: String,
-    pub target_id: String,
-    pub relation_id: String,
-    pub edge_type: Option<String>,
-    pub weight: Option<f64>,
-    #[serde(default)]
-    pub connection_layer_membership: Vec<String>,
-    #[serde(default)]
-    pub metadata: Value,
-}
-
-fn default_weight() -> f64 {
-    1.0
-}
+pub use concept_domain::runtime::*;
 
 #[derive(Clone)]
 struct FlatPackNodeV2 {
@@ -206,7 +83,7 @@ fn ensure_world(
 ) -> Result<(), AppError> {
     let created_at = now_ts();
     conn.execute(
-        "INSERT OR IGNORE INTO worlds (id, name, config_json, created_at) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO worlds (id, name, config_json, created_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name=excluded.name,config_json=excluded.config_json",
         params![world_id, name, config_json, created_at],
     )?;
     Ok(())
@@ -225,7 +102,7 @@ fn ensure_relation_kind(
     conn.execute(
         "INSERT OR IGNORE INTO relation_kinds
              (id, world_id, label, directed, default_weight, metadata, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT(id) DO UPDATE SET label=excluded.label,directed=excluded.directed,default_weight=excluded.default_weight,metadata=excluded.metadata,active=1",
         params![
             id,
             world_id,
@@ -239,7 +116,8 @@ fn ensure_relation_kind(
     Ok(())
 }
 
-fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
+fn seed_v2(conn: &Connection, pack: DomainPackV2, replace: bool) -> Result<(), AppError> {
+    let pack = concept_domain::runtime::normalize(pack);
     if pack.layers.is_empty() {
         return Err(AppError::Other("Domain pack has no layers".into()));
     }
@@ -254,7 +132,7 @@ fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
         [&pack.world.id],
         |row| row.get(0),
     )?;
-    if world_exists > 0 {
+    if world_exists > 0 && !replace {
         return Ok(());
     }
 
@@ -267,12 +145,13 @@ fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
 
     let mut note_type_id_map = std::collections::BTreeMap::<String, String>::new();
     for note_type in &pack.note_types {
-        let inserted = insert_note_type(
+        let inserted = insert_note_type_with_id(
             conn,
+            &scoped_id(&pack.world.id, "note-type", &note_type.id),
             NoteTypeInput {
                 name: note_type.name.clone(),
                 world_id: Some(pack.world.id.clone()),
-                base_note_type_id: note_type.base_note_type_id.clone(),
+                base_note_type_id: None,
                 fields: note_type.fields.clone(),
                 schema_json: json_text(&note_type.schema_json),
                 layout_json: json_text(&note_type.layout_json),
@@ -283,10 +162,33 @@ fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
         note_type_id_map.insert(note_type.id.clone(), inserted.id);
     }
 
+    for note_type in &pack.note_types {
+        if let Some(base) = &note_type.base_note_type_id {
+            let mapped = note_type_id_map
+                .get(base)
+                .ok_or_else(|| AppError::Other(format!("Missing base note type: {base}")))?;
+            conn.execute(
+                "UPDATE note_types SET base_note_type_id=?1 WHERE id=?2",
+                params![mapped, note_type_id_map[&note_type.id]],
+            )?;
+        }
+    }
+    for asset in &pack.assets {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(&asset.data_base64)
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        let hash = concept_pack::assets::fingerprint(&bytes);
+        conn.execute(
+            "INSERT OR IGNORE INTO asset_blobs VALUES(?1,?2,?3)",
+            params![hash, asset.mime, bytes],
+        )?;
+        conn.execute("INSERT INTO pack_assets VALUES(?1,?2,?3) ON CONFLICT(world_id,id) DO UPDATE SET hash=excluded.hash",params![pack.world.id,asset.id,hash])?;
+    }
     for relation in &pack.relation_kinds {
         ensure_relation_kind(
             conn,
-            &relation.id,
+            &scoped_id(&pack.world.id, "relation-kind", &relation.id),
             &pack.world.id,
             &relation.label,
             relation.directed,
@@ -308,7 +210,12 @@ fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
 
     let mut layer_id_map = std::collections::BTreeMap::<String, String>::new();
     for layer in &pack.layers {
-        let inserted = insert_layer(conn, &layer.name, layer.display_order)?;
+        let inserted = insert_layer_with_id(
+            conn,
+            &scoped_id(&pack.world.id, "layer", &layer.id),
+            &layer.name,
+            layer.display_order,
+        )?;
         let filter = serde_json::json!({
             "node_filter": layer.node_filter.clone(),
             "edge_filter": layer.edge_filter.clone(),
@@ -322,10 +229,10 @@ fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
 
     let mut connection_layer_id_map = std::collections::BTreeMap::<String, String>::new();
     for connection_layer in &pack.connection_layers {
-        let id = uuid::Uuid::new_v4().to_string();
+        let id = scoped_id(&pack.world.id, "relation-layer", &connection_layer.id);
         conn.execute(
             "INSERT INTO connection_layers (id, name, display_order, metadata, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+             VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET name=excluded.name,display_order=excluded.display_order,metadata=excluded.metadata,active=1",
             params![
                 id,
                 connection_layer.name,
@@ -355,8 +262,9 @@ fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
             .cloned()
             .unwrap_or_else(|| fallback_layer_id.clone());
 
-        let inserted = insert_node(
+        let inserted = insert_node_with_id(
             conn,
+            &scoped_id(&pack.world.id, "note", &node.id),
             CreateNodeInput {
                 title: node.title.clone(),
                 layer_id: primary_layer.clone(),
@@ -382,7 +290,32 @@ fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
         }
         conn.execute(
             "UPDATE nodes SET metadata = ?1 WHERE id = ?2",
-            params![json_text(&node.metadata), inserted.id],
+            params![
+                json_text(&{
+                    let mut md = node.metadata.as_object().cloned().unwrap_or_default();
+                    md.insert("source_id".into(), Value::String(node.id.clone()));
+                    let mut value = Value::Object(md);
+                    concept_domain::runtime::map_page_references(
+                        &mut value,
+                        |id| {
+                            scoped_id(
+                                &pack.world.id,
+                                "note",
+                                &concept_domain::local_id(&pack.world.id, "note", id),
+                            )
+                        },
+                        |id| {
+                            scoped_id(
+                                &pack.world.id,
+                                "relation-kind",
+                                &concept_domain::local_id(&pack.world.id, "relation-kind", id),
+                            )
+                        },
+                    );
+                    value
+                }),
+                inserted.id
+            ],
         )?;
 
         if node.layer_membership.is_empty() {
@@ -426,6 +359,33 @@ fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
         }
     }
 
+    for node in &flat_nodes {
+        if let Some(parent) = &node.parent_node_id {
+            let parent_id = &node_id_map[parent];
+            let subset_id = scoped_id(&pack.world.id, "subset", parent);
+            conn.execute("INSERT OR IGNORE INTO subsets(id,world_id,anchor_node_id,name) VALUES(?1,?2,?3,?4)", params![subset_id,pack.world.id,parent_id,parent])?;
+            conn.execute("INSERT OR IGNORE INTO subset_members(subset_id,node_id,display_order) VALUES(?1,?2,?3)", params![subset_id,node_id_map[&node.id],0])?;
+        }
+    }
+    for subset in &pack.subsets {
+        let id = scoped_id(&pack.world.id, "subset", &subset.id);
+        let anchor = node_id_map
+            .get(&subset.anchor_note_id)
+            .ok_or_else(|| AppError::Other("Subset anchor is missing".into()))?;
+        conn.execute(
+            "INSERT INTO subsets(id,world_id,anchor_node_id,name) VALUES(?1,?2,?3,?4)",
+            params![id, pack.world.id, anchor, subset.id],
+        )?;
+        for (order, member) in subset.members.iter().enumerate() {
+            let node = node_id_map
+                .get(member)
+                .ok_or_else(|| AppError::Other("Subset member is missing".into()))?;
+            conn.execute(
+                "INSERT INTO subset_members VALUES(?1,?2,?3)",
+                params![id, node, order as i32],
+            )?;
+        }
+    }
     for edge in &pack.edges {
         if !relation_label_by_id.contains_key(&edge.relation_id) {
             return Err(AppError::Other(format!(
@@ -453,12 +413,17 @@ fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
             .or_else(|| relation_label_by_id.get(&edge.relation_id).cloned())
             .unwrap_or_else(|| edge.relation_id.clone());
 
-        let inserted = insert_edge_with_relation(
+        let inserted = insert_edge_with_id(
             conn,
+            &scoped_id(&pack.world.id, "relation", &edge.id),
             source_id,
             target_id,
             &edge_type,
-            Some(&edge.relation_id),
+            Some(&scoped_id(
+                &pack.world.id,
+                "relation-kind",
+                &edge.relation_id,
+            )),
             None,
         )?;
 
@@ -511,7 +476,28 @@ fn seed_v2(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
             }
         }
 
-        let _ = &edge.metadata;
+        conn.execute(
+            "UPDATE edges SET metadata=?1 WHERE id=?2",
+            params![json_text(&edge.metadata), inserted.id],
+        )?;
+    }
+
+    for group in &pack.relation_groups {
+        let id = scoped_id(&pack.world.id, "relation-group", &group.id);
+        conn.execute(
+            "INSERT INTO relation_groups VALUES(?1,?2,?3)",
+            params![id, pack.world.id, group.name],
+        )?;
+        for (order, relation) in group.relations.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO relation_group_members VALUES(?1,?2,?3)",
+                params![
+                    id,
+                    scoped_id(&pack.world.id, "relation", relation),
+                    order as i32
+                ],
+            )?;
+        }
     }
 
     Ok(())
@@ -529,21 +515,25 @@ pub fn seed_pack(conn: &Connection, json: &str) -> Result<(), AppError> {
         .and_then(Value::as_str)
         .ok_or_else(|| AppError::Other("Domain pack is missing required field 'version'".into()))?;
 
-    if version != "2" {
+    if !matches!(version, "2" | "3") {
         return Err(AppError::Other(format!(
-            "Unsupported domain pack version '{}'. Only version '2' is supported.",
+            "Unsupported domain pack version '{}'. Versions '2' and '3' are supported.",
             version
         )));
     }
 
     let pack: DomainPackV2 = serde_json::from_value(raw)
         .map_err(|e| AppError::Other(format!("Invalid v2 domain pack: {e}")))?;
-    if pack.version != "2" {
+    if !matches!(pack.version.as_str(), "2" | "3") {
         return Err(AppError::Other(format!(
-            "Unsupported pack version '{}'. Only version '2' is supported.",
+            "Unsupported pack version '{}'. Versions '2' and '3' are supported.",
             pack.version
         )));
     }
 
-    seed_v2(conn, pack)
+    seed_v2(conn, pack, false)
+}
+
+pub fn apply_snapshot(conn: &Connection, pack: DomainPackV2) -> Result<(), AppError> {
+    seed_v2(conn, pack, true)
 }

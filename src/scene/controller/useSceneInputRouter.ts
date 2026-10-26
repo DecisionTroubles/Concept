@@ -1,4 +1,8 @@
+import { isTextEntry } from '@/app/commands/useWorkspaceShortcuts'
+import { useSurfaces } from '@/app/shell/surfaces'
 import { useEventListener } from '@vueuse/core'
+import { watch } from 'vue'
+import { useOrganizationControls } from '@/features/explorer/organizationControls'
 import type { useSceneController } from '@/scene/controller/useSceneController'
 
 interface SceneInputRouterOptions {
@@ -7,9 +11,11 @@ interface SceneInputRouterOptions {
 
 export function useSceneInputRouter(options: SceneInputRouterOptions) {
   const graphStore = useGraphStore()
+  const surfaces = useSurfaces()
   const editorMode = useEditorMode()
   const settings = useSettings()
 
+  const organization = useOrganizationControls()
   const activeKeys = new Set<string>()
 
   function isInteractiveUiTarget(target: EventTarget | null): boolean {
@@ -33,35 +39,88 @@ export function useSceneInputRouter(options: SceneInputRouterOptions) {
     )
   }
 
+  watch(
+    () => surfaces.current.value.kind,
+    () => {
+      activeKeys.clear()
+      editorMode.leaveFly()
+    }
+  )
+  watch(
+    () => editorMode.mode.value,
+    () => activeKeys.clear(),
+    { flush: 'sync' }
+  )
   useEventListener(window, 'keydown', event => {
-    const isInteractiveTarget = isInteractiveUiTarget(event.target)
+    if (event.defaultPrevented || event.repeat) return
+    if (surfaces.current.value.kind !== 'scene') {
+      activeKeys.clear()
+      return
+    }
+    if (surfaces.shortcutCapture.value || event.isComposing || isTextEntry(event.target)) return
     const key = event.key.toLowerCase()
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && key === settings.keys.flyMode) {
+      event.preventDefault()
+      activeKeys.clear()
+      editorMode.toggleFly()
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      options.controller.handleEscape()
+      return
+    }
+    const isInteractiveTarget = isInteractiveUiTarget(event.target)
+    if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      if (event.key === 'ArrowLeft') graphStore.goNavigationBack()
+      else graphStore.goNavigationForward()
+      return
+    }
+    if (event.ctrlKey || event.metaKey) return
     const isSpaceFocusKey = event.key === ' '
 
-    if (!isInteractiveTarget && key === settings.keys.pinnedBuffer) {
-      event.preventDefault()
-      graphStore.openBuffer('pinned')
-      return
-    }
-    if (!isInteractiveTarget && key === settings.keys.packsBuffer) {
-      event.preventDefault()
-      graphStore.openPackLibrary()
-      return
-    }
-    if (!isInteractiveTarget && key === settings.keys.mapBuffer) {
-      event.preventDefault()
-      graphStore.openBuffer('map')
-      return
-    }
-    if (!isInteractiveTarget && event.key === 'Escape' && graphStore.activeBuffer !== 'none') {
-      event.preventDefault()
-      graphStore.closeBuffer()
-      return
-    }
-
-    if (isInteractiveTarget) return
+    if (isInteractiveTarget && editorMode.mode.value !== 'fly') return
 
     if (graphStore.activeBuffer !== 'none') return
+    if (event.altKey && /^Digit[1-9]$/.test(event.code)) {
+      event.preventDefault()
+      organization.indexed(Number(event.code.slice(-1)), event.shiftKey)
+      return
+    }
+    if (key === '[' || key === ']') {
+      event.preventDefault()
+      organization.cycleLayer(key === '[' ? -1 : 1)
+      return
+    }
+    if (editorMode.mode.value !== 'fly' && editorMode.mode.value !== 'author') {
+      if (key === ',' || key === '.' || (!graphStore.selectedNodeId && (key === 'q' || key === 'e'))) {
+        event.preventDefault()
+        organization.cycleRelations(key === ',' || key === 'q' ? -1 : 1)
+        return
+      }
+      if (event.key === 'Tab' && (event.target === document.body || event.target instanceof HTMLCanvasElement)) {
+        event.preventDefault()
+        if (graphStore.selectedNodeId) options.controller.cycleNeighbor(!event.shiftKey)
+        else organization.panelOpen.value = !organization.panelOpen.value
+        return
+      }
+    }
+    if (
+      editorMode.mode.value === 'graph' &&
+      [
+        settings.keys.graphOrbitLeft,
+        settings.keys.graphOrbitRight,
+        settings.keys.graphTiltUp,
+        settings.keys.graphTiltDown,
+        settings.keys.graphZoomIn,
+        settings.keys.graphZoomOut,
+      ].includes(key)
+    ) {
+      activeKeys.add(key)
+      event.preventDefault()
+      return
+    }
 
     if (editorMode.mode.value === 'author') {
       const scale = event.shiftKey ? 2.5 : event.altKey ? 0.35 : 1
@@ -125,18 +184,9 @@ export function useSceneInputRouter(options: SceneInputRouterOptions) {
         activeKeys.add(key)
         event.preventDefault()
       }
-    }
-
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      options.controller.handleEscape()
       return
     }
 
-    if (key === settings.keys.flyMode) {
-      editorMode.enterFly()
-      return
-    }
     if (key === settings.keys.graphMode && graphStore.selectedNodeId) {
       editorMode.enterGraph()
       return
@@ -153,7 +203,7 @@ export function useSceneInputRouter(options: SceneInputRouterOptions) {
     }
     if (graphStore.selectedNodeId && (key === settings.keys.focusView || isSpaceFocusKey)) {
       event.preventDefault()
-      options.controller.toggleSolar(graphStore.selectedNodeId)
+      graphStore.focusNote(graphStore.selectedNodeId)
       return
     }
 
@@ -174,12 +224,7 @@ export function useSceneInputRouter(options: SceneInputRouterOptions) {
       return
     }
 
-    if (graphStore.selectedNodeId && editorMode.mode.value !== 'fly' && !graphStore.centeredNodePanel) {
-      if (event.key === 'Tab') {
-        event.preventDefault()
-        options.controller.cycleNeighbor(!event.shiftKey)
-        return
-      }
+    if (graphStore.selectedNodeId && !graphStore.centeredNodePanel) {
       const num = parseInt(event.key, 10)
       if (num >= 1 && num <= 9) {
         event.preventDefault()
@@ -188,12 +233,17 @@ export function useSceneInputRouter(options: SceneInputRouterOptions) {
       }
     }
 
-    if (key === settings.keys.jumpBack && editorMode.mode.value !== 'fly') {
+    if (key === settings.keys.jumpBack) {
       event.preventDefault()
       options.controller.jumpBack()
     }
   })
 
+  useEventListener(window, 'blur', () => {
+    activeKeys.clear()
+    editorMode.leaveFly()
+  })
+  useEventListener(document, 'visibilitychange', () => activeKeys.clear())
   useEventListener(window, 'keyup', event => {
     activeKeys.delete(event.key.toLowerCase())
   })

@@ -1,57 +1,27 @@
 #!/usr/bin/env node
-
-const fs = require('fs').promises
-const path = require('path')
-// Replace the ESM import with CommonJS require
-const packageJson = require('./package.json')
-const OLD_VERSION = packageJson.version
-
-async function updateVersion() {
-  // Check if version argument is provided
-  const newVersion = process.argv[2]
-  if (!newVersion) {
-    console.error('Please provide a version number as argument')
-    console.error('Usage: node bump-version.js VERSION')
-    process.exit(1)
-  }
-
-  // Function to update file if it exists
-  async function updateFile(filename, searchPattern, replacement) {
-    try {
-      const filePath = path.join(process.cwd(), filename)
-      const fileContent = await fs.readFile(filePath, 'utf8')
-
-      // Create the replacement pattern based on the file type
-      const updatedContent = fileContent.replace(searchPattern(OLD_VERSION), replacement(newVersion))
-
-      await fs.writeFile(filePath, updatedContent)
-      console.log(`Updated ${filename} version to ${newVersion}`)
-    } catch (error) {
-      if (error.code === 'ENOENT') {
-        console.log(`Warning: ${filename} not found`)
-      } else {
-        console.error(`Error updating ${filename}:`, error.message)
-      }
-    }
-  }
-
-  await updateFile(
-    'package.json',
-    oldVer => `"version": "${oldVer}"`,
-    newVer => `"version": "${newVer}"`
-  )
-
-  await updateFile(
-    'src-tauri/tauri.conf.json',
-    oldVer => `"version": "${oldVer}"`,
-    newVer => `"version": "${newVer}"`
-  )
-
-  await updateFile(
-    'src-tauri/Cargo.toml',
-    oldVer => `version = "${oldVer}"`,
-    newVer => `version = "${newVer}"`
-  )
+const fs = require('node:fs')
+const version = process.argv[2]
+if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(version ?? '')) {
+  console.error('Usage: pnpm bump <major.minor.patch[-prerelease]>')
+  process.exit(1)
 }
-
-updateVersion().catch(console.error)
+// Read and validate every target before changing any of them.
+const manifest = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+const tauri = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8'))
+const cargo = fs.readFileSync('src-tauri/Cargo.toml', 'utf8')
+const lock = fs.readFileSync('Cargo.lock', 'utf8')
+if (
+  !/^version\s*=\s*"[^"]+"/m.test(cargo) ||
+  !/(\[\[package\]\]\r?\nname = "tauri-app"\r?\nversion = ")[^"]+"/.test(lock)
+)
+  throw new Error('Application version targets were not found')
+manifest.version = version
+tauri.version = version
+const outputs = new Map([
+  ['package.json', JSON.stringify(manifest, null, 2) + '\n'],
+  ['src-tauri/tauri.conf.json', JSON.stringify(tauri, null, 2) + '\n'],
+  ['src-tauri/Cargo.toml', cargo.replace(/^version\s*=\s*"[^"]+"/m, 'version = "' + version + '"')],
+  ['Cargo.lock', lock.replace(/(\[\[package\]\]\r?\nname = "tauri-app"\r?\nversion = ")[^"]+"/, '$1' + version + '"')],
+])
+for (const [file, bytes] of outputs) fs.writeFileSync(file, bytes)
+console.log('Application version: ' + version)

@@ -15,7 +15,7 @@ export async function loadUserPlugins(): Promise<AppPlugin[]> {
 
   for (const [path, mod] of Object.entries(userPluginModules)) {
     const candidates = [mod.default, mod.plugin, ...(mod.plugins ?? [])].filter(
-      (plugin): plugin is AppPlugin => !!plugin,
+      (plugin): plugin is AppPlugin => !!plugin
     )
 
     for (const plugin of candidates) {
@@ -27,6 +27,6 @@ export async function loadUserPlugins(): Promise<AppPlugin[]> {
     }
   }
 
-  resolvedPlugins.sort((a, b) => a.name.localeCompare(b.name))
+  resolvedPlugins.sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0) || a.id.localeCompare(b.id))
   return resolvedPlugins
 }

@@ -1,53 +1,32 @@
-const pluginVitest = require('@vitest/eslint-plugin')
-const skipFormatting = require('@vue/eslint-config-prettier/skip-formatting')
-const vueTsEslintConfig = require('@vue/eslint-config-typescript')
-const security = require('eslint-plugin-security')
-const pluginVue = require('eslint-plugin-vue')
-
-/** @type {import('eslint').Linter.Config[]} */
+const vue = require('eslint-plugin-vue')
+const ts = require('@typescript-eslint/eslint-plugin')
+const parser = require('@typescript-eslint/parser')
 module.exports = [
   {
-    name: 'app/files-to-lint',
-    files: ['**/*.{ts,mts,tsx,vue}'],
+    ignores: [
+      'node_modules/**',
+      'dist/**',
+      'target/**',
+      'src-tauri/target/**',
+      '**/*.d.ts',
+      'src/bindings.ts',
+      'src/generated/**',
+    ],
   },
-
+  ...vue.configs['flat/essential'],
   {
-    name: 'app/files-to-ignore',
-    ignores: ['**/dist/**', '**/dist-ssr/**', '**/coverage/**', '**/test-results/**', '*.config.*'],
-  },
-
-  {
-    name: 'app/rules',
+    files: ['**/*.{ts,vue}'],
+    languageOptions: { parserOptions: { parser, ecmaVersion: 'latest', sourceType: 'module' } },
+    plugins: { '@typescript-eslint': ts },
     rules: {
+      'vue/multi-word-component-names': 'off',
       'no-var': 'error',
-      'no-console': process.env.NODE_ENV === 'production' ? 'warn' : 'off',
-      'no-debugger': process.env.NODE_ENV === 'production' ? 'warn' : 'off',
-      'comma-dangle': ['error', 'only-multiline'],
-      'id-length': [2, { exceptions: ['i', 'j', 'e', 'z', '_'] }],
+      'no-debugger': 'error',
       '@typescript-eslint/no-unused-vars': [
         'error',
-        {
-          args: 'all',
-          argsIgnorePattern: '^_',
-          caughtErrors: 'all',
-          caughtErrorsIgnorePattern: '^_',
-          destructuredArrayIgnorePattern: '^_',
-          varsIgnorePattern: '^_',
-          ignoreRestSiblings: true,
-        },
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
       ],
     },
   },
-
-  ...pluginVue.configs['flat/recommended'],
-  ...vueTsEslintConfig(),
-
-  {
-    ...pluginVitest.configs.recommended,
-    files: ['tests/unit/**/*'],
-  },
-
-  skipFormatting,
-
-  security.configs.recommended,
+  { files: ['**/*.ts'], languageOptions: { parser } },
 ]

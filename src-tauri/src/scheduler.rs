@@ -53,7 +53,12 @@ trait SchedulerAlgorithm {
     fn key(&self) -> &'static str;
     fn name(&self) -> &'static str;
     fn description(&self) -> &'static str;
-    fn review(&self, now_ts: i64, current: &ProgressSnapshot, grade: ReviewGrade) -> ScheduleDecision;
+    fn review(
+        &self,
+        now_ts: i64,
+        current: &ProgressSnapshot,
+        grade: ReviewGrade,
+    ) -> ScheduleDecision;
 }
 
 struct BasicScheduler;
@@ -72,14 +77,27 @@ impl SchedulerAlgorithm for BasicScheduler {
         "Simple built-in spaced repetition scheduler using Again/Hard/Good/Easy grades."
     }
 
-    fn review(&self, now_ts: i64, current: &ProgressSnapshot, grade: ReviewGrade) -> ScheduleDecision {
+    fn review(
+        &self,
+        now_ts: i64,
+        current: &ProgressSnapshot,
+        grade: ReviewGrade,
+    ) -> ScheduleDecision {
         let current_streak = current.streak.max(0);
 
         let (status, next_in_seconds, streak) = match grade {
             ReviewGrade::Again => ("learning".to_string(), Some(0_i64), 0),
             ReviewGrade::Hard => {
-                let interval = if current.review_count == 0 { 6 * 60 * 60 } else { 24 * 60 * 60 };
-                let next_status = if current.status == "new" { "learning" } else { "review" };
+                let interval = if current.review_count == 0 {
+                    6 * 60 * 60
+                } else {
+                    24 * 60 * 60
+                };
+                let next_status = if current.status == "new" {
+                    "learning"
+                } else {
+                    "review"
+                };
                 (next_status.to_string(), Some(interval), current_streak)
             }
             ReviewGrade::Good => {
@@ -91,7 +109,11 @@ impl SchedulerAlgorithm for BasicScheduler {
                     4 => 14 * 24 * 60 * 60,
                     _ => 30 * 24 * 60 * 60,
                 };
-                let next_status = if next_streak >= 4 { "mastered" } else { "review" };
+                let next_status = if next_streak >= 4 {
+                    "mastered"
+                } else {
+                    "review"
+                };
                 (next_status.to_string(), Some(interval), next_streak)
             }
             ReviewGrade::Easy => {
@@ -137,13 +159,22 @@ impl SchedulerAlgorithm for CramScheduler {
         "Short-interval scheduler for intensive temporary review sessions."
     }
 
-    fn review(&self, now_ts: i64, current: &ProgressSnapshot, grade: ReviewGrade) -> ScheduleDecision {
+    fn review(
+        &self,
+        now_ts: i64,
+        current: &ProgressSnapshot,
+        grade: ReviewGrade,
+    ) -> ScheduleDecision {
         let current_streak = current.streak.max(0);
         let (status, next_in_seconds, streak) = match grade {
             ReviewGrade::Again => ("learning".to_string(), Some(5 * 60), 0),
             ReviewGrade::Hard => ("learning".to_string(), Some(20 * 60), current_streak),
             ReviewGrade::Good => ("review".to_string(), Some(60 * 60), current_streak + 1),
-            ReviewGrade::Easy => ("mastered".to_string(), Some(6 * 60 * 60), current_streak + 1),
+            ReviewGrade::Easy => (
+                "mastered".to_string(),
+                Some(6 * 60 * 60),
+                current_streak + 1,
+            ),
         };
 
         let next_review_at = next_in_seconds.map(|interval| (now_ts + interval).to_string());

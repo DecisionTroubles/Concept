@@ -1,43 +1,42 @@
 <script setup lang="ts">
-defineProps<{
-  open: boolean
-  title?: string
-  subtitle?: string
-  widthClass?: string
-  heightClass?: string
-}>()
-
-const emit = defineEmits<{
-  close: []
-}>()
+import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle, DialogDescription } from 'reka-ui'
+withDefaults(
+  defineProps<{ open: boolean; title?: string; subtitle?: string; widthClass?: string; heightClass?: string }>(),
+  { title: 'Workspace' }
+)
+const emit = defineEmits<{ close: [] }>()
 </script>
-
 <template>
-  <Teleport to="body">
-    <Transition name="overlay-shell">
-      <div v-if="open" class="overlay-backdrop" @click.self="emit('close')">
-        <div class="overlay-shell" :class="[widthClass, heightClass]">
-          <div class="overlay-head">
-            <div class="overlay-title-wrap">
-              <slot name="title">
-                <div v-if="title" class="overlay-title">{{ title }}</div>
-                <div v-if="subtitle" class="overlay-subtitle">{{ subtitle }}</div>
-              </slot>
-            </div>
-            <div class="overlay-actions">
-              <slot name="actions" />
-              <button class="overlay-close" @click="emit('close')" aria-label="Close">Esc</button>
-            </div>
+  <DialogRoot
+    :open="open"
+    @update:open="
+      value => {
+        if (!value) emit('close')
+      }
+    "
+  >
+    <DialogPortal>
+      <DialogOverlay class="overlay-backdrop" />
+      <DialogContent class="overlay-shell" :class="[widthClass, heightClass]">
+        <div class="overlay-head">
+          <div class="overlay-title-wrap">
+            <DialogTitle class="overlay-title"
+              ><slot name="title">{{ title }}</slot></DialogTitle
+            >
+            <DialogDescription v-if="subtitle" class="overlay-subtitle">{{ subtitle }}</DialogDescription>
+            <DialogDescription v-else class="sr-only">{{ title }}</DialogDescription>
           </div>
-          <div class="overlay-body">
-            <slot />
+          <div class="overlay-actions">
+            <slot name="actions" /><button class="overlay-close" @click="emit('close')" aria-label="Close window">
+              Esc
+            </button>
           </div>
         </div>
-      </div>
-    </Transition>
-  </Teleport>
+        <div class="overlay-body"><slot /></div>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
 </template>
-
 <style scoped>
 .overlay-backdrop {
   position: fixed;
@@ -52,6 +51,14 @@ const emit = defineEmits<{
 }
 
 .overlay-shell {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: var(--z-buffer-modal);
+  outline: none;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
   width: min(1100px, 100%);
   height: min(86vh, 860px);
   display: flex;

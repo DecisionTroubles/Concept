@@ -1,0 +1,15 @@
+id = "concept"
+name = "Concept"
+is_default = true
+
+[[fields]]
+key = "Summary"
+label = "Summary"
+type = "string"
+widget = "markdown"
+
+[[pages]]
+id = "overview"
+label = "Overview"
+kind = "content"
+fields = ["Summary"]

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useEventListener } from '@vueuse/core'
 import { Brain, Clock3, GraduationCap, Layers3 } from 'lucide-vue-next'
 import OverlayShell from '@/components/ui/OverlayShell.vue'
 
@@ -68,8 +67,12 @@ const nextUpNodes = computed(() =>
   [...graphStore.nodes]
     .filter(node => node.progress_status !== 'mastered')
     .sort((a, b) => {
-      const aRank = STATUS_ORDER.indexOf((a.progress_status in statusMeta ? a.progress_status : 'new') as ProgressStatus)
-      const bRank = STATUS_ORDER.indexOf((b.progress_status in statusMeta ? b.progress_status : 'new') as ProgressStatus)
+      const aRank = STATUS_ORDER.indexOf(
+        (a.progress_status in statusMeta ? a.progress_status : 'new') as ProgressStatus
+      )
+      const bRank = STATUS_ORDER.indexOf(
+        (b.progress_status in statusMeta ? b.progress_status : 'new') as ProgressStatus
+      )
       if (aRank !== bRank) return aRank - bRank
       return a.title.localeCompare(b.title)
     })
@@ -98,31 +101,6 @@ function formatSchedule(ts: string | null): string {
   if (!Number.isFinite(numeric) || numeric <= 0) return 'No schedule yet'
   return new Date(numeric * 1000).toLocaleString()
 }
-
-useEventListener(
-  document,
-  'keydown',
-  (e: KeyboardEvent) => {
-    const tag = (e.target as HTMLElement)?.tagName
-    const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable
-    if (isInput) return
-
-    const key = e.key.toLowerCase()
-    if (key === settings.keys.progressOverlay) {
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      graphStore.toggleProgressOverlay()
-      return
-    }
-
-    if (graphStore.progressOverlayOpen && e.key === 'Escape') {
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      graphStore.closeProgressOverlay()
-    }
-  },
-  { capture: true }
-)
 </script>
 
 <template>
@@ -196,7 +174,10 @@ useEventListener(
             <span>Scheduler</span>
           </div>
           <strong>
-            {{ graphStore.schedulerAlgorithms.find(x => x.key === settings.learning.defaultSchedulerKey)?.name ?? settings.learning.defaultSchedulerKey }}
+            {{
+              graphStore.schedulerAlgorithms.find(x => x.key === settings.learning.defaultSchedulerKey)?.name ??
+              settings.learning.defaultSchedulerKey
+            }}
           </strong>
           <p>Default scheduler from Settings. Review actions use it unless a specific override is passed.</p>
         </article>
@@ -219,7 +200,12 @@ useEventListener(
           <article v-for="node in nextUpNodes" :key="node.id" class="queue-card">
             <div class="queue-card-head">
               <button class="node-link" @click="focusNode(node.id)">{{ node.title }}</button>
-              <span class="status-chip" :class="statusMeta[(node.progress_status in statusMeta ? node.progress_status : 'new') as ProgressStatus].tone">
+              <span
+                class="status-chip"
+                :class="
+                  statusMeta[(node.progress_status in statusMeta ? node.progress_status : 'new') as ProgressStatus].tone
+                "
+              >
                 {{ displayStatus(node.progress_status) }}
               </span>
             </div>

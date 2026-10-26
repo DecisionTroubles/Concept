@@ -16,15 +16,37 @@ export type AnkiNoteTypeFields = { note_type: string; fields: string[] }
 
 export type AnkiOverviewFieldMapping = { expression: string | null; reading: string | null; sentence: string | null; definition: string | null; context: string | null }
 
+export type AppFailure = { code: "validation"; issues: Diagnostic[] } | { code: "conflict"; current_revision: string; conflict_id: string } | { code: "notFound"; entity_id: string } | { code: "io"; operation: string; retryable: boolean } | { code: "unsupportedFormat"; format_version: string }
+
+export type AssetId = string
+
+export type AssetReceipt = { id: string; mime: string }
+
+export type BlockId = string
+
+export type CalloutTone = "info" | "tip" | "warning" | "danger"
+
+export type ConflictResolution = { path: string; use_incoming: boolean }
+
 export type ConnectionLayer = { id: string; name: string; display_order: number; metadata: string; created_at: string }
+
+export type ContentBlock = { kind: "markdown"; id: BlockId; text: string } | { kind: "field"; id: BlockId; key: string } | { kind: "code"; id: BlockId; language: string; text: string } | { kind: "image"; id: BlockId; asset_id: AssetId; alt: string } | { kind: "audio"; id: BlockId; asset_id: AssetId } | { kind: "video"; id: BlockId; asset_id: AssetId } | { kind: "callout"; id: BlockId; tone: CalloutTone; text: string } | { kind: "relations"; id: BlockId; kind_ids: RelationKindId[] } | { kind: "noteLink"; id: BlockId; note_id: NoteId; label: string }
+
+export type ContentChange = { table: string; entity_id: string; before: string; after: string }
+
+export type CopyNotesInput = { note_id: string; destination_pack_id: string; include_descendants: boolean }
+
+export type CopyNotesReceipt = { note_count: number; omitted_links: number; destination_pack_id: string }
 
 export type CreateLocalWorldInput = { id: string | null; name: string; description: string | null; template: string }
 
 export type CreateNodeInput = { title: string; layer_id: string; parent_node_id: string | null; node_type: string; note_type_id: string | null; note_fields: Partial<{ [key in string]: string }> | null; content_data: string | null; tags: string[]; weight: number }
 
+export type Diagnostic = { code: string; message: string; entityId: string | null; file: string | null; line: number | null }
+
 export type Edge = { id: string; source_id: string; target_id: string; edge_type: string; relation_id: string | null; weight: number; created_at: string }
 
-export type EdgeRef = { id: string; target_id: string; edge_type: string; relation_id: string | null; connection_layer_ids: string[]; weight: number }
+export type EdgeRef = { id: string; source_id: string; canonical_target_id: string; outgoing: boolean; directed: boolean; metadata: string; target_id: string; edge_type: string; relation_id: string | null; connection_layer_ids: string[]; weight: number }
 
 export type GitHubPackSourceInput = { id: string; name: string; repo: string; path: string; branch: string; pinned_ref: string | null; enabled: boolean }
 
@@ -34,15 +56,23 @@ export type LocalPackPathProbe = { input_path: string; kind: string; resolved_ro
 
 export type LocalPackSourceInput = { id: string; name: string; path: string; enabled: boolean }
 
-export type Node = { id: string; title: string; layer_id: string; parent_node_id: string | null; node_type: string; note_type_id: string | null; note_fields: Partial<{ [key in string]: string }>; content_type: string; content_data: string | null; tags: string[]; learned: boolean; progress_status: string; progress_review_count: number; progress_streak: number; progress_last_reviewed_at: string | null; progress_next_review_at: string | null; progress_scheduler_key: string; progress_scheduler_state: string; weight: number; pos_x: number | null; pos_y: number | null; pos_z: number | null; metadata: string; 
+export type Node = { id: string; pack_id: string; parent_node_ids: string[]; layer_ids: string[]; pages: NotePage[]; title: string; layer_id: string; parent_node_id: string | null; node_type: string; note_type_id: string | null; note_fields: Partial<{ [key in string]: string }>; content_type: string; content_data: string | null; tags: string[]; learned: boolean; progress_status: string; progress_review_count: number; progress_streak: number; progress_last_reviewed_at: string | null; progress_next_review_at: string | null; progress_scheduler_key: string; progress_scheduler_state: string; weight: number; pos_x: number | null; pos_y: number | null; pos_z: number | null; metadata: string;
 /**
  * Outgoing edges — loaded in the same call, no second IPC round-trip needed.
  */
 connections: EdgeRef[]; created_at: string }
 
+export type NodeDocumentInput = { request_id: string; expected_revision: string; node_id: string; title: string; note_type_id: string | null; fields: Partial<{ [key in string]: string }>; content: string | null; tags: string[]; pages: NotePage[] }
+
+export type NodeDocumentReceipt = { node: Node; workspace: WorkspaceState }
+
 export type NodeExtensionData = { id: string; node_id: string; extension_key: string; data_json: string; created_at: string; updated_at: string }
 
 export type NodeProgress = { node_id: string; status: string; review_count: number; streak: number; last_reviewed_at: string | null; next_review_at: string | null; scheduler_key: string; scheduler_state: string; created_at: string; updated_at: string }
+
+export type NoteId = string
+
+export type NotePage = { kind: "content"; id: PageId; title: string; layout: PageLayout; blocks: ContentBlock[] } | { kind: "extension"; id: PageId; title: string; extension_id: string; fallback_markdown: string }
 
 export type NoteType = { id: string; name: string; world_id: string | null; base_note_type_id: string | null; fields: string[]; schema_json: string; layout_json: string; metadata: string; is_default: boolean; created_at: string; updated_at: string }
 
@@ -52,11 +82,27 @@ export type PackRegistryEntry = { source: PackSource; pack_info: WorldPackInfo |
 
 export type PackSource = { id: string; name: string; provider: string; repo: string; path: string; branch: string; enabled: boolean; installed_version: string | null; last_checked_at: string | null; last_installed_at: string | null; pinned_ref: string | null; deck_name: string | null; anki_base_url: string | null; grouping_tag_prefix: string | null; include_media: boolean; enforce_own_styles: boolean; note_model_mappings: AnkiNoteModelMapping[] | null }
 
+export type PackUpdateConflict = { path: string; local: string; incoming: string }
+
+export type PackUpdatePreview = { id: string; pack_id: string; node_count: number; conflicts: PackUpdateConflict[] }
+
+export type PageId = string
+
+export type PageLayout = "article" | "split" | "gallery" | "sequence"
+
 export type RelationKind = { id: string; world_id: string; label: string; directed: boolean; default_weight: number; metadata: string; created_at: string }
+
+export type RelationKindId = string
 
 export type ReviewEvent = { id: string; node_id: string; grade: string; scheduler_key: string; reviewed_at: string; previous_status: string; next_status: string; scheduled_for_at: string | null; scheduler_state: string }
 
+export type RevisionDiff = { revision_id: string; current_revision: string; changes: ContentChange[]; total: number }
+
+export type RevisionSummary = { id: string; label: string; created_at: string }
+
 export type SchedulerDescriptor = { key: string; name: string; description: string }
+
+export type SourceConflict = { id: string; path: string; error: string; app_content: string; file_content: string }
 
 export type SourcePackCompileResult = { pack_json: string; diagnostics: SourcePackDiagnostic[]; world_id: string; world_name: string }
 
@@ -66,61 +112,84 @@ export type SourcePackDiagnostics = { diagnostics: SourcePackDiagnostic[] }
 
 export type SourcePackProbeResult = { kind: string; input_path: string; resolved_path: string | null; world_id: string | null; world_name: string | null; note_type_count: number | null; node_count: number | null; diagnostics: SourcePackDiagnostic[] }
 
+export type SubsetInput = { anchor_id: string; member_ids: string[] }
+
+export type WorkspaceState = { pack_id: string; revision_id: string; pending_files: number; conflicts: string[]; source_update: PackUpdatePreview | null; source_error: string | null }
+
 export type WorldConfig = { id: string; name: string; config_json: string; created_at: string }
 
 export type WorldPackInfo = { world_id: string | null; world_name: string | null; pack_path: string; source_kind: string; valid: boolean; is_active: boolean; is_loaded: boolean; error: string | null }
 
-const ARGS_MAP = { '':'{"add_anki_pack_source":["input"],"add_github_pack_source":["input"],"add_local_pack_source":["input"],"check_pack_source_updates":["id"],"compile_source_pack":["path"],"create_connection_layer":["id","name","display_order","metadata"],"create_edge":["source_id","target_id","edge_type","connection_layer_id"],"create_layer":["name","display_order"],"create_local_world":["input"],"create_node":["input"],"create_note_type":["input"],"delete_edge":["id"],"delete_local_world":["pack_path"],"duplicate_note_type":["source_id","name","world_id"],"export_runtime_pack_from_source":["path","out_path"],"get_connection_layers":[],"get_layers":[],"get_node_extension_data":["node_id","extension_key"],"get_node_progress":[],"get_nodes":["layer_id"],"get_note_type":["id"],"get_note_types":[],"get_pack_registry":[],"get_relation_kinds":[],"get_review_events":[],"get_scheduler_algorithms":[],"get_world_config":[],"get_world_packs":[],"inspect_anki_deck":["input"],"inspect_local_pack_path":["path"],"install_pack_source":["id"],"list_anki_decks":["base_url"],"mark_learned":["id","learned"],"probe_source_pack":["path"],"refresh_pack_source":["id"],"reload_active_world":[],"remove_pack_source":["id"],"reset_data":["reseed"],"review_node":["node_id","grade","scheduler_key"],"seed_sample_data":[],"select_world":["world_id"],"set_node_extension_data":["node_id","extension_key","data_json"],"set_node_note_type":["node_id","note_type_id"],"set_node_progress_status":["node_id","status"],"update_anki_pack_source":["id","input"],"update_local_pack_source":["id","input"],"update_node_content":["node_id","title","note_fields","content_data","tags"],"update_node_position":["id","x","y","z"],"update_note_type":["id","input"],"update_pack_source":["id","input"],"validate_source_pack":["path"]}' }
-export type Router = { "": {add_anki_pack_source: (input: AnkiConnectPackSourceInput) => Promise<PackRegistryEntry>, 
-add_github_pack_source: (input: GitHubPackSourceInput) => Promise<PackRegistryEntry>, 
-add_local_pack_source: (input: LocalPackSourceInput) => Promise<PackRegistryEntry>, 
-check_pack_source_updates: (id: string) => Promise<PackRegistryEntry>, 
-compile_source_pack: (path: string) => Promise<SourcePackCompileResult>, 
-create_connection_layer: (id: string | null, name: string, displayOrder: number, metadata: string | null) => Promise<ConnectionLayer>, 
-create_edge: (sourceId: string, targetId: string, edgeType: string, connectionLayerId: string | null) => Promise<Edge>, 
-create_layer: (name: string, displayOrder: number) => Promise<Layer>, 
-create_local_world: (input: CreateLocalWorldInput) => Promise<WorldPackInfo>, 
-create_node: (input: CreateNodeInput) => Promise<Node>, 
-create_note_type: (input: NoteTypeInput) => Promise<NoteType>, 
-delete_edge: (id: string) => Promise<null>, 
-delete_local_world: (packPath: string) => Promise<null>, 
-duplicate_note_type: (sourceId: string, name: string, worldId: string | null) => Promise<NoteType>, 
-export_runtime_pack_from_source: (path: string, outPath: string) => Promise<null>, 
-get_connection_layers: () => Promise<ConnectionLayer[]>, 
-get_layers: () => Promise<Layer[]>, 
-get_node_extension_data: (nodeId: string, extensionKey: string | null) => Promise<NodeExtensionData[]>, 
-get_node_progress: () => Promise<NodeProgress[]>, 
-get_nodes: (layerId: string) => Promise<Node[]>, 
-get_note_type: (id: string) => Promise<NoteType>, 
-get_note_types: () => Promise<NoteType[]>, 
-get_pack_registry: () => Promise<PackRegistryEntry[]>, 
-get_relation_kinds: () => Promise<RelationKind[]>, 
-get_review_events: () => Promise<ReviewEvent[]>, 
-get_scheduler_algorithms: () => Promise<SchedulerDescriptor[]>, 
-get_world_config: () => Promise<WorldConfig | null>, 
-get_world_packs: () => Promise<WorldPackInfo[]>, 
-inspect_anki_deck: (input: AnkiDeckInspectInput) => Promise<AnkiDeckProbe>, 
-inspect_local_pack_path: (path: string) => Promise<LocalPackPathProbe>, 
-install_pack_source: (id: string) => Promise<PackRegistryEntry>, 
-list_anki_decks: (baseUrl: string | null) => Promise<string[]>, 
-mark_learned: (id: string, learned: boolean) => Promise<Node>, 
-probe_source_pack: (path: string) => Promise<SourcePackProbeResult>, 
-refresh_pack_source: (id: string) => Promise<PackRegistryEntry>, 
-reload_active_world: () => Promise<null>, 
-remove_pack_source: (id: string) => Promise<null>, 
-reset_data: (reseed: boolean | null) => Promise<null>, 
-review_node: (nodeId: string, grade: string, schedulerKey: string | null) => Promise<Node>, 
-seed_sample_data: () => Promise<null>, 
-select_world: (worldId: string) => Promise<null>, 
-set_node_extension_data: (nodeId: string, extensionKey: string, dataJson: string) => Promise<NodeExtensionData>, 
-set_node_note_type: (nodeId: string, noteTypeId: string | null) => Promise<Node>, 
-set_node_progress_status: (nodeId: string, status: string) => Promise<Node>, 
-update_anki_pack_source: (id: string, input: AnkiConnectPackSourceInput) => Promise<PackRegistryEntry>, 
-update_local_pack_source: (id: string, input: LocalPackSourceInput) => Promise<PackRegistryEntry>, 
-update_node_content: (nodeId: string, title: string, noteFields: Partial<{ [key in string]: string }>, contentData: string | null, tags: string[]) => Promise<Node>, 
-update_node_position: (id: string, x: number, y: number, z: number) => Promise<null>, 
-update_note_type: (id: string, input: NoteTypeInput) => Promise<NoteType>, 
-update_pack_source: (id: string, input: GitHubPackSourceInput) => Promise<PackRegistryEntry>, 
+const ARGS_MAP = { '':'{"add_anki_pack_source":["input"],"add_github_pack_source":["input"],"add_local_pack_source":["input"],"apply_workspace_update":["preview_id","resolutions"],"check_pack_source_updates":["id"],"compile_source_pack":["path"],"copy_notes":["input"],"create_checkpoint":["label"],"create_connection_layer":["id","name","display_order","metadata"],"create_edge":["source_id","target_id","edge_type","connection_layer_id"],"create_layer":["name","display_order"],"create_local_world":["input"],"create_node":["input"],"create_note_type":["input"],"delete_edge":["id"],"delete_local_world":["pack_path"],"duplicate_note_type":["source_id","name","world_id"],"export_runtime_pack_from_source":["path","out_path"],"export_source_workspace":["path"],"export_workspace":["path"],"get_connection_layers":[],"get_content_history":[],"get_layers":[],"get_media_data":["asset_id"],"get_node_extension_data":["node_id","extension_key"],"get_node_progress":[],"get_nodes":["layer_id"],"get_note_type":["id"],"get_note_types":[],"get_pack_registry":[],"get_recovery_draft":["node_id"],"get_relation_kinds":[],"get_review_events":[],"get_revision_diff":["revision_id"],"get_scheduler_algorithms":[],"get_source_conflicts":[],"get_workspace_state":[],"get_world_config":[],"get_world_packs":[],"import_media":["path"],"inspect_anki_deck":["input"],"inspect_local_pack_path":["path"],"install_pack_source":["id"],"list_anki_decks":["base_url"],"mark_learned":["id","learned"],"preview_workspace_update":["path"],"probe_source_pack":["path"],"refresh_pack_source":["id"],"refresh_workspace_sources":[],"reload_active_world":[],"remove_pack_source":["id"],"reset_data":["reseed"],"resolve_source_conflict":["id","use_file"],"restore_revision":["revision_id","expected_revision"],"review_node":["node_id","grade","scheduler_key"],"save_node_document":["input"],"save_recovery_draft":["node_id","document"],"seed_sample_data":[],"select_world":["world_id"],"set_node_extension_data":["node_id","extension_key","data_json"],"set_node_note_type":["node_id","note_type_id"],"set_node_progress_status":["node_id","status"],"set_subset":["input"],"update_anki_pack_source":["id","input"],"update_local_pack_source":["id","input"],"update_node_content":["node_id","title","note_fields","content_data","tags"],"update_node_position":["id","x","y","z"],"update_note_type":["id","input"],"update_pack_source":["id","input"],"validate_source_pack":["path"]}' }
+export type Router = { "": {add_anki_pack_source: (input: AnkiConnectPackSourceInput) => Promise<PackRegistryEntry>,
+add_github_pack_source: (input: GitHubPackSourceInput) => Promise<PackRegistryEntry>,
+add_local_pack_source: (input: LocalPackSourceInput) => Promise<PackRegistryEntry>,
+apply_workspace_update: (previewId: string, resolutions: ConflictResolution[]) => Promise<WorkspaceState>,
+check_pack_source_updates: (id: string) => Promise<PackRegistryEntry>,
+compile_source_pack: (path: string) => Promise<SourcePackCompileResult>,
+copy_notes: (input: CopyNotesInput) => Promise<CopyNotesReceipt>,
+create_checkpoint: (label: string) => Promise<WorkspaceState>,
+create_connection_layer: (id: string | null, name: string, displayOrder: number, metadata: string | null) => Promise<ConnectionLayer>,
+create_edge: (sourceId: string, targetId: string, edgeType: string, connectionLayerId: string | null) => Promise<Edge>,
+create_layer: (name: string, displayOrder: number) => Promise<Layer>,
+create_local_world: (input: CreateLocalWorldInput) => Promise<WorldPackInfo>,
+create_node: (input: CreateNodeInput) => Promise<Node>,
+create_note_type: (input: NoteTypeInput) => Promise<NoteType>,
+delete_edge: (id: string) => Promise<null>,
+delete_local_world: (packPath: string) => Promise<null>,
+duplicate_note_type: (sourceId: string, name: string, worldId: string | null) => Promise<NoteType>,
+export_runtime_pack_from_source: (path: string, outPath: string) => Promise<null>,
+export_source_workspace: (path: string) => Promise<null>,
+export_workspace: (path: string) => Promise<null>,
+get_connection_layers: () => Promise<ConnectionLayer[]>,
+get_content_history: () => Promise<RevisionSummary[]>,
+get_layers: () => Promise<Layer[]>,
+get_media_data: (assetId: string) => Promise<string>,
+get_node_extension_data: (nodeId: string, extensionKey: string | null) => Promise<NodeExtensionData[]>,
+get_node_progress: () => Promise<NodeProgress[]>,
+get_nodes: (layerId: string) => Promise<Node[]>,
+get_note_type: (id: string) => Promise<NoteType>,
+get_note_types: () => Promise<NoteType[]>,
+get_pack_registry: () => Promise<PackRegistryEntry[]>,
+get_recovery_draft: (nodeId: string) => Promise<string | null>,
+get_relation_kinds: () => Promise<RelationKind[]>,
+get_review_events: () => Promise<ReviewEvent[]>,
+get_revision_diff: (revisionId: string) => Promise<RevisionDiff>,
+get_scheduler_algorithms: () => Promise<SchedulerDescriptor[]>,
+get_source_conflicts: () => Promise<SourceConflict[]>,
+get_workspace_state: () => Promise<WorkspaceState>,
+get_world_config: () => Promise<WorldConfig | null>,
+get_world_packs: () => Promise<WorldPackInfo[]>,
+import_media: (path: string) => Promise<AssetReceipt>,
+inspect_anki_deck: (input: AnkiDeckInspectInput) => Promise<AnkiDeckProbe>,
+inspect_local_pack_path: (path: string) => Promise<LocalPackPathProbe>,
+install_pack_source: (id: string) => Promise<PackRegistryEntry>,
+list_anki_decks: (baseUrl: string | null) => Promise<string[]>,
+mark_learned: (id: string, learned: boolean) => Promise<Node>,
+preview_workspace_update: (path: string) => Promise<PackUpdatePreview>,
+probe_source_pack: (path: string) => Promise<SourcePackProbeResult>,
+refresh_pack_source: (id: string) => Promise<PackRegistryEntry>,
+refresh_workspace_sources: () => Promise<WorkspaceState>,
+reload_active_world: () => Promise<null>,
+remove_pack_source: (id: string) => Promise<null>,
+reset_data: (reseed: boolean | null) => Promise<null>,
+resolve_source_conflict: (id: string, useFile: boolean) => Promise<WorkspaceState>,
+restore_revision: (revisionId: string, expectedRevision: string) => Promise<WorkspaceState>,
+review_node: (nodeId: string, grade: string, schedulerKey: string | null) => Promise<Node>,
+save_node_document: (input: NodeDocumentInput) => Promise<NodeDocumentReceipt>,
+save_recovery_draft: (nodeId: string, document: string) => Promise<null>,
+seed_sample_data: () => Promise<null>,
+select_world: (worldId: string) => Promise<null>,
+set_node_extension_data: (nodeId: string, extensionKey: string, dataJson: string) => Promise<NodeExtensionData>,
+set_node_note_type: (nodeId: string, noteTypeId: string | null) => Promise<Node>,
+set_node_progress_status: (nodeId: string, status: string) => Promise<Node>,
+set_subset: (input: SubsetInput) => Promise<null>,
+update_anki_pack_source: (id: string, input: AnkiConnectPackSourceInput) => Promise<PackRegistryEntry>,
+update_local_pack_source: (id: string, input: LocalPackSourceInput) => Promise<PackRegistryEntry>,
+update_node_content: (nodeId: string, title: string, noteFields: Partial<{ [key in string]: string }>, contentData: string | null, tags: string[]) => Promise<Node>,
+update_node_position: (id: string, x: number, y: number, z: number) => Promise<null>,
+update_note_type: (id: string, input: NoteTypeInput) => Promise<NoteType>,
+update_pack_source: (id: string, input: GitHubPackSourceInput) => Promise<PackRegistryEntry>,
 validate_source_pack: (path: string) => Promise<SourcePackDiagnostics>} };
 
 

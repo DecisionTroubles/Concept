@@ -1,14 +1,14 @@
 import { reactive } from 'vue'
 
 export interface Keybindings {
-  flyMode:    string
-  graphMode:  string
-  jumpBack:   string
-  search:     string
-  settings:   string
-  openNode:   string
-  editNode:   string
-  pinNode:    string
+  flyMode: string
+  graphMode: string
+  jumpBack: string
+  search: string
+  settings: string
+  openNode: string
+  editNode: string
+  pinNode: string
   focusView: string
   topicLayerPrev: string
   topicLayerNext: string
@@ -18,7 +18,7 @@ export interface Keybindings {
   worldPicker: string
   pinnedBuffer: string
   packsBuffer: string
-  mapBuffer:    string
+  mapBuffer: string
   graphOrbitLeft: string
   graphOrbitRight: string
   graphTiltUp: string
@@ -26,11 +26,11 @@ export interface Keybindings {
   graphZoomIn: string
   graphZoomOut: string
   flyForward: string
-  flyBack:    string
-  flyLeft:    string
-  flyRight:   string
-  flyUp:      string
-  flyDown:    string
+  flyBack: string
+  flyLeft: string
+  flyRight: string
+  flyUp: string
+  flyDown: string
 }
 
 export interface GraphicsSettings {
@@ -58,14 +58,14 @@ export interface WorldSettings {
 }
 
 const DEFAULT_KEYBINDINGS: Keybindings = {
-  flyMode:    'f',
-  graphMode:  'g',
-  jumpBack:   'q',
-  search:     '/',
-  settings:   't',
-  openNode:   'e',
-  editNode:   'x',
-  pinNode:    'p',
+  flyMode: 'f',
+  graphMode: 'g',
+  jumpBack: 'q',
+  search: '/',
+  settings: 't',
+  openNode: 'Enter',
+  editNode: 'e',
+  pinNode: 'p',
   focusView: 'c',
   topicLayerPrev: '[',
   topicLayerNext: ']',
@@ -75,7 +75,7 @@ const DEFAULT_KEYBINDINGS: Keybindings = {
   worldPicker: 'o',
   pinnedBuffer: 'b',
   packsBuffer: 'y',
-  mapBuffer:    'm',
+  mapBuffer: 'm',
   graphOrbitLeft: 'h',
   graphOrbitRight: 'l',
   graphTiltUp: 'k',
@@ -83,11 +83,11 @@ const DEFAULT_KEYBINDINGS: Keybindings = {
   graphZoomIn: 'i',
   graphZoomOut: 'u',
   flyForward: 'w',
-  flyBack:    's',
-  flyLeft:    'a',
-  flyRight:   'd',
-  flyUp:      'r',
-  flyDown:    'v',
+  flyBack: 's',
+  flyLeft: 'a',
+  flyRight: 'd',
+  flyUp: 'r',
+  flyDown: 'v',
 }
 
 const STORAGE_KEY = 'concept:keybindings'
@@ -141,9 +141,10 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function sanitizeGraphics(input: Partial<GraphicsSettings>): GraphicsSettings {
-  const preset = input.qualityPreset === 'low' || input.qualityPreset === 'high' || input.qualityPreset === 'custom'
-    ? input.qualityPreset
-    : 'medium'
+  const preset =
+    input.qualityPreset === 'low' || input.qualityPreset === 'high' || input.qualityPreset === 'custom'
+      ? input.qualityPreset
+      : 'medium'
   const base = preset !== 'custom' ? GRAPHICS_PRESETS[preset] : GRAPHICS_PRESETS.medium
   return {
     qualityPreset: preset,
@@ -204,7 +205,9 @@ function loadFromStorage(): Keybindings {
 
       return parsed
     }
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
   return { ...DEFAULT_KEYBINDINGS }
 }
 

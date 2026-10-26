@@ -10,7 +10,7 @@ interface CompassDot {
   index: number
 }
 
-const props = defineProps<{
+defineProps<{
   dots: CompassDot[]
   centerX: number
   centerY: number
@@ -19,23 +19,28 @@ const props = defineProps<{
 
 function edgeColor(edgeType: string): string {
   switch (edgeType) {
-    case 'Prerequisite': return '#5b8fff'
-    case 'Semantic':     return '#5a648c'
-    case 'UserDefined':  return '#f59e0b'
+    case 'Prerequisite':
+      return '#5b8fff'
+    case 'Semantic':
+      return '#5a648c'
+    case 'UserDefined':
+      return '#f59e0b'
     case 'Context':
-    default:             return '#4a5068'
+    default:
+      return '#4a5068'
   }
 }
 </script>
 
 <template>
-  <div
-    class="compass-root"
-    :style="{ left: `${centerX}px`, top: `${centerY}px` }"
-  >
+  <div class="compass-root" :style="{ left: `${centerX}px`, top: `${centerY}px` }">
     <!-- SVG ring + lines -->
-    <svg class="compass-svg" :width="COMPASS_RING_R * 2 + 40" :height="COMPASS_RING_R * 2 + 40"
-         :style="{ left: `${-(COMPASS_RING_R + 20)}px`, top: `${-(COMPASS_RING_R + 20)}px` }">
+    <svg
+      class="compass-svg"
+      :width="COMPASS_RING_R * 2 + 40"
+      :height="COMPASS_RING_R * 2 + 40"
+      :style="{ left: `${-(COMPASS_RING_R + 20)}px`, top: `${-(COMPASS_RING_R + 20)}px` }"
+    >
       <g :transform="`translate(${COMPASS_RING_R + 20}, ${COMPASS_RING_R + 20})`">
         <!-- Faint ring -->
         <circle :r="COMPASS_RING_R" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
@@ -43,7 +48,8 @@ function edgeColor(edgeType: string): string {
         <line
           v-for="dot in dots"
           :key="`line-${dot.id}`"
-          x1="0" y1="0"
+          x1="0"
+          y1="0"
           :x2="dot.screenX - centerX"
           :y2="dot.screenY - centerY"
           :stroke="edgeColor(dot.edgeType)"
@@ -60,8 +66,7 @@ function edgeColor(edgeType: string): string {
       class="compass-dot-wrapper"
       :style="{ left: `${dot.screenX - centerX}px`, top: `${dot.screenY - centerY}px` }"
     >
-      <div :class="['compass-dot', { active: i === activeIndex }]"
-           :style="{ borderColor: edgeColor(dot.edgeType) }">
+      <div :class="['compass-dot', { active: i === activeIndex }]" :style="{ borderColor: edgeColor(dot.edgeType) }">
         <span class="dot-num">{{ dot.index }}</span>
       </div>
       <div class="dot-title">{{ dot.title }}</div>
@@ -73,7 +78,7 @@ function edgeColor(edgeType: string): string {
 .compass-root {
   position: fixed;
   pointer-events: none;
-  z-index: 150;
+  z-index: 8;
 }
 
 .compass-svg {
@@ -121,7 +126,7 @@ function edgeColor(edgeType: string): string {
   color: #c8cad6;
   white-space: nowrap;
   font-family: system-ui, sans-serif;
-  text-shadow: 0 0 6px rgba(0,0,0,0.9);
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
   max-width: 80px;
   overflow: hidden;
   text-overflow: ellipsis;

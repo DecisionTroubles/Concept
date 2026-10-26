@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { sanitizeHtml } from '@/shared/content/markdown'
 import type { Node, NoteType } from '@/bindings'
 
-const props = withDefaults(defineProps<{
-  node: Node
-  noteType: NoteType | null
-  cardSlot?: 'front' | 'back' | 'split'
-}>(), {
-  cardSlot: 'split',
-})
+const props = withDefaults(
+  defineProps<{
+    node: Node
+    noteType: NoteType | null
+    cardSlot?: 'front' | 'back' | 'split'
+  }>(),
+  {
+    cardSlot: 'split',
+  }
+)
 
 const renderedFront = computed(() => props.node.note_fields.RenderedFrontHtml ?? '')
 const renderedBack = computed(() => props.node.note_fields.RenderedBackHtml ?? '')
@@ -17,17 +21,12 @@ const renderedThemeMode = computed(() => props.node.note_fields.RenderedThemeMod
 const renderedMediaMode = computed(() => props.node.note_fields.RenderedMediaMode ?? 'omitted')
 
 function sanitizeFragment(fragment: string): string {
-  if (!fragment.trim()) return ''
-  return fragment
-    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gis, '')
-    .replace(/\son[a-z-]+\s*=\s*"[^"]*"/gis, '')
-    .replace(/\son[a-z-]+\s*=\s*'[^']*'/gis, '')
-    .replace(/\son[a-z-]+\s*=\s*[^\s>]+/gis, '')
-    .replace(/javascript:/gis, '#blocked-script:')
+  return sanitizeHtml(fragment)
 }
 
 function buildSrcDoc(fragment: string): string {
-  const csp = "default-src 'none'; img-src data: http: https: blob:; media-src data: http: https: blob:; style-src 'unsafe-inline'; font-src data: http: https:; connect-src 'none'; script-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  const csp =
+    "default-src 'none'; img-src data: blob:; media-src data: blob:; style-src 'unsafe-inline'; font-src data:; connect-src 'none'; script-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
   const shellCss = `
     :root {
       color-scheme: dark;
@@ -62,8 +61,12 @@ function buildSrcDoc(fragment: string): string {
   const modeClass = renderedThemeMode.value === 'source' ? 'concept-card-source' : 'concept-card-clean'
   const safeFragment = sanitizeFragment(fragment)
   const body = safeFragment.trim() || '<div class="concept-card-empty">No rendered card content available.</div>'
-  const sourceCss = renderedThemeMode.value === 'source' && renderedCss.value.trim() ? renderedCss.value : ''
-  return `<!doctype html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta http-equiv="Content-Security-Policy" content="${csp}" /><style>${shellCss}</style>${sourceCss ? `<style>${sourceCss}</style>` : ''}</head><body><div class="${modeClass}" data-media-mode="${renderedMediaMode.value}">${body}</div></body></html>`
+  const sourceCss =
+    renderedThemeMode.value === 'source' && renderedCss.value.trim()
+      ? renderedCss.value.replace(/<\/style/gi, '<\\/style')
+      : ''
+  const mediaMode = renderedMediaMode.value === 'included' ? 'included' : 'omitted'
+  return `<!doctype html><html><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta http-equiv="Content-Security-Policy" content="${csp}" /><style>${shellCss}</style>${sourceCss ? `<style>${sourceCss}</style>` : ''}</head><body><div class="${modeClass}" data-media-mode="${mediaMode}">${body}</div></body></html>`
 }
 
 const frontDoc = computed(() => buildSrcDoc(renderedFront.value))
@@ -74,12 +77,12 @@ const backDoc = computed(() => buildSrcDoc(renderedBack.value))
   <div class="anki-card-page" :class="`slot-${cardSlot}`">
     <article v-if="cardSlot === 'front' || cardSlot === 'split'" class="card-frame-wrap">
       <div class="card-frame-label">Front</div>
-      <iframe class="card-frame" :srcdoc="frontDoc" sandbox="allow-same-origin" referrerpolicy="no-referrer" />
+      <iframe class="card-frame" :srcdoc="frontDoc" sandbox="" referrerpolicy="no-referrer" />
     </article>
 
     <article v-if="cardSlot === 'back' || cardSlot === 'split'" class="card-frame-wrap">
       <div class="card-frame-label">Back</div>
-      <iframe class="card-frame" :srcdoc="backDoc" sandbox="allow-same-origin" referrerpolicy="no-referrer" />
+      <iframe class="card-frame" :srcdoc="backDoc" sandbox="" referrerpolicy="no-referrer" />
     </article>
   </div>
 </template>

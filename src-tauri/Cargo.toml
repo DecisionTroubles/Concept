@@ -1,12 +1,17 @@
 [package]
 name = "tauri-app"
-version = "2.10.0"
-description = "A Tauri App"
+version = "2.9.3"
+description = "A persistent, explorable knowledge space"
 authors = ["you"]
 edition = "2021"
+default-run = "concept"
 repository = "https://github.com/Uninen/tauri-vue-template"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[[bin]]
+name = "concept"
+path = "src/main.rs"
 
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
@@ -19,6 +24,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+concept-domain = { path = "../crates/concept-domain" }
+concept-pack = { path = "../crates/concept-pack" }
+concept-application = { path = "../crates/concept-application" }
+concept-storage = { path = "../crates/concept-storage" }
+base64 = "=0.22.1"
 tauri = { version = "2", features = [] }
 tauri-plugin-shell = "2"
 serde = { version = "1", features = ["derive"] }
@@ -34,13 +44,3 @@ reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
 toml = "0.8"
 walkdir = "2"
 tauri-plugin-dialog = "2.6.0"
-
-[profile.dev]
-incremental = true # Compile your binary in smaller steps.
-
-[profile.release]
-codegen-units = 1 # Allows LLVM to perform better optimization.
-lto = true        # Enables link-time-optimizations.
-opt-level = "s"   # Prioritizes small binary size. Use `3` if you prefer speed.
-panic = "abort"   # Higher performance by disabling panic handlers.
-strip = true      # Ensures debug symbols are removed.

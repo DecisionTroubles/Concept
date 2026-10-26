@@ -33,7 +33,9 @@ const createName = ref('')
 const saveStatus = ref('')
 
 const selectedNoteType = computed(() =>
-  selectedNoteTypeId.value ? graphStore.noteTypes.find(noteType => noteType.id === selectedNoteTypeId.value) ?? null : null
+  selectedNoteTypeId.value
+    ? (graphStore.noteTypes.find(noteType => noteType.id === selectedNoteTypeId.value) ?? null)
+    : null
 )
 
 function parseJson<T>(raw: string | null | undefined, fallback: T): T {
@@ -54,7 +56,7 @@ function loadNoteTypeDraft(noteType: NoteType | null) {
 
   const schema = parseJson<{ fields?: Array<{ key?: string; label?: string; widget?: string }> }>(
     noteType?.schema_json,
-    {},
+    {}
   )
   draftFields.value = (schema.fields ?? []).map(field => ({
     key: field.key ?? '',
@@ -62,10 +64,16 @@ function loadNoteTypeDraft(noteType: NoteType | null) {
     widget: field.widget ?? 'text',
   }))
 
-  const layout = parseJson<{ pages?: Array<{ id?: string; label?: string; kind?: string; source?: string; extension_id?: string; sections?: Array<{ items?: Array<{ field?: string }> }> }> }>(
-    noteType?.layout_json,
-    {},
-  )
+  const layout = parseJson<{
+    pages?: Array<{
+      id?: string
+      label?: string
+      kind?: string
+      source?: string
+      extension_id?: string
+      sections?: Array<{ items?: Array<{ field?: string }> }>
+    }>
+  }>(noteType?.layout_json, {})
   draftPages.value = (layout.pages ?? []).map(page => ({
     id: page.id ?? crypto.randomUUID(),
     label: page.label ?? page.id ?? 'Page',
@@ -73,7 +81,10 @@ function loadNoteTypeDraft(noteType: NoteType | null) {
     source: page.kind === 'extension' ? (page.extension_id ?? page.source ?? '') : (page.source ?? ''),
     fieldKeys:
       page.kind === 'content'
-        ? (page.sections ?? []).flatMap(section => (section.items ?? []).map(item => item.field ?? '')).filter(Boolean).join(', ')
+        ? (page.sections ?? [])
+            .flatMap(section => (section.items ?? []).map(item => item.field ?? ''))
+            .filter(Boolean)
+            .join(', ')
         : '',
   }))
 }
@@ -143,13 +154,13 @@ function noteTypeToInput(): NoteTypeInput {
 
 watch(
   () => graphStore.noteTypes,
-  (noteTypes) => {
-    if (!selectedNoteTypeId.value && noteTypes.length > 0) selectedNoteTypeId.value = noteTypes[0].id
+  noteTypes => {
+    if (!selectedNoteTypeId.value && noteTypes[0]) selectedNoteTypeId.value = noteTypes[0].id
     if (selectedNoteTypeId.value && !noteTypes.some(noteType => noteType.id === selectedNoteTypeId.value)) {
       selectedNoteTypeId.value = noteTypes[0]?.id ?? null
     }
   },
-  { deep: true, immediate: true },
+  { deep: true, immediate: true }
 )
 
 watch(selectedNoteType, noteType => loadNoteTypeDraft(noteType), { immediate: true })
@@ -194,7 +205,7 @@ async function duplicateNoteType() {
     const duplicated = await graphStore.duplicateNoteType(
       selectedNoteType.value.id,
       `${selectedNoteType.value.name} Copy`,
-      graphStore.worldConfig?.id ?? null,
+      graphStore.worldConfig?.id ?? null
     )
     selectedNoteTypeId.value = duplicated.id
     saveStatus.value = 'Note type duplicated.'
@@ -236,7 +247,9 @@ function addPage() {
         <span>{{ noteType.name }}</span>
         <small>{{ noteType.world_id ? 'Pack' : 'Global' }}</small>
       </button>
-      <button v-if="selectedNoteType" class="authoring-btn secondary" @click="duplicateNoteType">Duplicate selected</button>
+      <button v-if="selectedNoteType" class="authoring-btn secondary" @click="duplicateNoteType">
+        Duplicate selected
+      </button>
     </section>
 
     <section class="authoring-card">
@@ -258,7 +271,9 @@ function addPage() {
             <span>Base note type</span>
             <select v-model="draftBaseNoteTypeId">
               <option :value="null">None</option>
-              <option v-for="noteType in graphStore.noteTypes" :key="noteType.id" :value="noteType.id">{{ noteType.name }}</option>
+              <option v-for="noteType in graphStore.noteTypes" :key="noteType.id" :value="noteType.id">
+                {{ noteType.name }}
+              </option>
             </select>
           </label>
         </div>
@@ -328,9 +343,7 @@ function addPage() {
 
     <section class="authoring-card authoring-help">
       <div class="section-title">Node Editing</div>
-      <div class="empty-copy">
-        Focus a node in the graph and use the dedicated node editor instead of Settings.
-      </div>
+      <div class="empty-copy">Focus a node in the graph and use the dedicated node editor instead of Settings.</div>
       <div class="empty-copy">
         Hotkey: <strong>{{ settings.keys.editNode.toUpperCase() }}</strong>
       </div>

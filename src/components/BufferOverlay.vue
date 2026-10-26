@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
-import { Layers3, Pin, X } from 'lucide-vue-next'
+import { Layers3, Pin } from 'lucide-vue-next'
 import OverlayShell from '@/components/ui/OverlayShell.vue'
 
 const graphStore = useGraphStore()
@@ -20,7 +20,6 @@ const dragStartX = ref(0)
 const dragStartY = ref(0)
 const dragStartCenterX = ref(0)
 const dragStartCenterZ = ref(0)
-const BUFFER_ORDER = ['pinned', 'map'] as const
 
 function isSublayerNode(node: { parent_node_id: string | null }): boolean {
   return typeof node.parent_node_id === 'string' && node.parent_node_id.length > 0
@@ -164,16 +163,6 @@ function focusNode(id: string) {
   graphStore.requestFocus(id)
 }
 
-function cycleBuffer(direction: 1 | -1) {
-  const current = graphStore.activeBuffer
-  const currentKey = current === 'map' ? 'map' : 'pinned'
-  const index = BUFFER_ORDER.indexOf(currentKey)
-  const safeIndex = index >= 0 ? index : 0
-  const nextIndex = (safeIndex + direction + BUFFER_ORDER.length) % BUFFER_ORDER.length
-  const nextBuffer = BUFFER_ORDER[nextIndex] ?? 'pinned'
-  graphStore.openBuffer(nextBuffer)
-}
-
 function clampMapView() {
   mapZoom.value = Math.max(0.45, Math.min(3.2, mapZoom.value))
 }
@@ -243,37 +232,8 @@ useEventListener(
     const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement)?.isContentEditable
     if (isInput) return
 
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      graphStore.closeBuffer()
-      return
-    }
-
-    if (e.key === 'Tab') {
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      cycleBuffer(e.ctrlKey || e.shiftKey ? -1 : 1)
-      return
-    }
-
     const k = e.key.toLowerCase()
-    if (k === settings.keys.pinnedBuffer) {
-      e.preventDefault()
-      graphStore.openBuffer('pinned')
-      return
-    }
-    if (k === settings.keys.packsBuffer) {
-      e.preventDefault()
-      graphStore.openPackLibrary()
-      return
-    }
-    if (k === settings.keys.mapBuffer) {
-      e.preventDefault()
-      graphStore.openBuffer('map')
-      return
-    }
-
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
     if (isMapBuffer.value) {
       const step = Math.max(0.8, 2.4 / mapZoom.value)
       if (k === 'w') {
@@ -317,146 +277,149 @@ useEventListener(
 </script>
 
 <template>
-  <OverlayShell :open="isOpen" @close="graphStore.closeBuffer()">
-    <template #title>
+  <OverlayShell :open="isOpen" :title="isPinnedBuffer ? 'Pinned notes' : 'Map'" @close="graphStore.closeBuffer()">
+    <div class="buffer-switcher" role="tablist" aria-label="Collection view">
       <div class="buffer-tabs">
-        <button :class="['tab-btn', isPinnedBuffer ? 'active' : '']" @click="graphStore.openBuffer('pinned')">
+        <button
+          role="tab"
+          :aria-selected="isPinnedBuffer"
+          :class="['tab-btn', isPinnedBuffer ? 'active' : '']"
+          @click="graphStore.openBuffer('pinned')"
+        >
           <Pin :size="14" /> Pinned
         </button>
-        <button :class="['tab-btn', isMapBuffer ? 'active' : '']" @click="graphStore.openBuffer('map')">
+        <button
+          role="tab"
+          :aria-selected="isMapBuffer"
+          :class="['tab-btn', isMapBuffer ? 'active' : '']"
+          @click="graphStore.openBuffer('map')"
+        >
           <Layers3 :size="14" /> Map
         </button>
       </div>
-    </template>
-    <template #actions>
-      <button class="close-btn" @click="graphStore.closeBuffer()" aria-label="Close"><X :size="15" /></button>
-    </template>
+    </div>
 
     <div v-if="isPinnedBuffer" class="buffer-body">
-            <div class="buffer-title">Pinned Nodes</div>
-            <div v-if="graphStore.pinnedNodes.length === 0" class="empty">
-              No pinned nodes yet. Select node and press {{ settings.keys.pinNode.toUpperCase() }}.
+      <div class="buffer-title">Pinned Nodes</div>
+      <div v-if="graphStore.pinnedNodes.length === 0" class="empty">
+        No pinned nodes yet. Select node and press {{ settings.keys.pinNode.toUpperCase() }}.
+      </div>
+      <div v-else>
+        <div class="pin-toolbar">
+          <button
+            class="pin-mode-btn"
+            :class="{ active: pinnedViewMode === 'cards' }"
+            @click="pinnedViewMode = 'cards'"
+          >
+            Cards
+          </button>
+          <button class="pin-mode-btn" :class="{ active: pinnedViewMode === 'list' }" @click="pinnedViewMode = 'list'">
+            List
+          </button>
+        </div>
+        <div v-if="pinnedViewMode === 'list'" class="pin-list">
+          <div v-for="node in graphStore.pinnedNodes" :key="node.id" class="pin-row">
+            <button class="pin-focus" @click="focusNode(node.id)">{{ node.title }}</button>
+            <button class="pin-remove" @click="graphStore.unpinNode(node.id)">Unpin</button>
+          </div>
+        </div>
+        <div v-else class="pin-cards">
+          <article
+            v-for="node in graphStore.pinnedNodes"
+            :key="`card-${node.id}`"
+            class="pin-card"
+            @click="focusNode(node.id)"
+          >
+            <div class="pin-card-head">
+              <div class="pin-card-title">{{ node.title }}</div>
+              <button class="pin-remove" @click.stop="graphStore.unpinNode(node.id)">Unpin</button>
             </div>
-            <div v-else>
-              <div class="pin-toolbar">
-                <button
-                  class="pin-mode-btn"
-                  :class="{ active: pinnedViewMode === 'cards' }"
-                  @click="pinnedViewMode = 'cards'"
-                >
-                  Cards
-                </button>
-                <button
-                  class="pin-mode-btn"
-                  :class="{ active: pinnedViewMode === 'list' }"
-                  @click="pinnedViewMode = 'list'"
-                >
-                  List
-                </button>
-              </div>
-              <div v-if="pinnedViewMode === 'list'" class="pin-list">
-                <div v-for="node in graphStore.pinnedNodes" :key="node.id" class="pin-row">
-                  <button class="pin-focus" @click="focusNode(node.id)">{{ node.title }}</button>
-                  <button class="pin-remove" @click="graphStore.unpinNode(node.id)">Unpin</button>
-                </div>
-              </div>
-              <div v-else class="pin-cards">
-                <article
-                  v-for="node in graphStore.pinnedNodes"
-                  :key="`card-${node.id}`"
-                  class="pin-card"
-                  @click="focusNode(node.id)"
-                >
-                  <div class="pin-card-head">
-                    <div class="pin-card-title">{{ node.title }}</div>
-                    <button class="pin-remove" @click.stop="graphStore.unpinNode(node.id)">Unpin</button>
-                  </div>
-                  <div class="pin-card-type">
-                    {{ node.node_type }} ·
-                    {{
-                      node.note_type_id
-                        ? (graphStore.noteTypes.find(n => n.id === node.note_type_id)?.name ?? 'Note')
-                        : 'Note'
-                    }}
-                  </div>
-                  <p class="pin-card-content">{{ node.content_data || 'No content' }}</p>
-                  <div class="pin-card-tags">
-                    <span v-for="tag in node.tags.slice(0, 3)" :key="`${node.id}-${tag}`">{{ tag }}</span>
-                  </div>
-                </article>
-              </div>
+            <div class="pin-card-type">
+              {{ node.node_type }} ·
+              {{
+                node.note_type_id
+                  ? (graphStore.noteTypes.find(n => n.id === node.note_type_id)?.name ?? 'Note')
+                  : 'Note'
+              }}
             </div>
+            <p class="pin-card-content">{{ node.content_data || 'No content' }}</p>
+            <div class="pin-card-tags">
+              <span v-for="tag in node.tags.slice(0, 3)" :key="`${node.id}-${tag}`">{{ tag }}</span>
+            </div>
+          </article>
+        </div>
+      </div>
     </div>
 
     <div v-else-if="isMapBuffer" class="buffer-body">
-            <div class="buffer-title">Quick Map</div>
-            <div
-              class="map-wrap"
-              @pointerdown="onMapPointerDown"
-              @pointermove="onMapPointerMove"
-              @pointerup="onMapPointerUp"
-              @pointerleave="onMapPointerUp"
-            >
-              <svg class="map" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" @wheel.prevent="onMapWheel">
-                <rect class="map-plane" x="0" y="0" width="100" height="100" />
-                <line
-                  v-for="e in quickMap.edges"
-                  :key="`edge-${e.id}`"
-                  :x1="e.x1"
-                  :y1="e.y1"
-                  :x2="e.x2"
-                  :y2="e.y2"
-                  :class="['map-edge', e.highlight ? 'highlight' : '']"
-                  :style="{ opacity: e.opacity, strokeWidth: `${e.width}px` }"
-                />
-                <g
-                  v-for="n in quickMap.nodes"
-                  :key="n.id"
-                  :class="[
-                    'map-node',
-                    n.selected ? 'selected' : '',
-                    n.pinned ? 'pinned' : '',
-                    n.learned ? 'learned' : '',
-                  ]"
-                  @mouseenter="hoveredMapNodeId = n.id"
-                  @mouseleave="hoveredMapNodeId = null"
-                  @click="focusNode(n.id)"
-                >
-                  <circle class="map-node-halo" :cx="n.sx" :cy="n.sy" :r="n.r + 0.95" />
-                  <circle class="map-node-core" :cx="n.sx" :cy="n.sy" :r="Math.max(1.05, n.r)" />
-                  <circle class="map-node-ring" :cx="n.sx" :cy="n.sy" :r="n.r + 0.55" />
-                </g>
-                <text
-                  v-for="n in quickMap.nodes.filter(x => x.label && x.inView)"
-                  :key="`label-${n.id}`"
-                  :x="Math.min(96, n.sx + n.r + 0.9)"
-                  :y="Math.max(4, n.sy - (n.r + 0.5))"
-                  class="map-label"
-                >
-                  {{ n.title.length > 26 ? `${n.title.slice(0, 26)}...` : n.title }}
-                </text>
-              </svg>
-              <div v-if="hoveredMapNode" class="map-hover-card">
-                <strong>{{ hoveredMapNode.title }}</strong>
-                <span>{{ hoveredMapNode.nodeType }} · {{ hoveredMapNode.degree }} links</span>
-              </div>
-            </div>
-            <div class="map-hint-row">
-              <div class="map-hint">
-                WASD or drag mouse to pan · Mouse wheel or {{ settings.keys.graphZoomIn.toUpperCase() }}/{{
-                  settings.keys.graphZoomOut.toUpperCase()
-                }}
-                to zoom · 0 reset
-              </div>
-              <div class="map-stats">
-                {{ mapStats.nodes }} nodes · {{ mapStats.edges }} links · {{ mapStats.pinned }} pinned
-              </div>
-            </div>
+      <div class="buffer-title">Quick Map</div>
+      <div
+        class="map-wrap"
+        @pointerdown="onMapPointerDown"
+        @pointermove="onMapPointerMove"
+        @pointerup="onMapPointerUp"
+        @pointerleave="onMapPointerUp"
+      >
+        <svg class="map" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" @wheel.prevent="onMapWheel">
+          <rect class="map-plane" x="0" y="0" width="100" height="100" />
+          <line
+            v-for="e in quickMap.edges"
+            :key="`edge-${e.id}`"
+            :x1="e.x1"
+            :y1="e.y1"
+            :x2="e.x2"
+            :y2="e.y2"
+            :class="['map-edge', e.highlight ? 'highlight' : '']"
+            :style="{ opacity: e.opacity, strokeWidth: `${e.width}px` }"
+          />
+          <g
+            v-for="n in quickMap.nodes"
+            :key="n.id"
+            :class="['map-node', n.selected ? 'selected' : '', n.pinned ? 'pinned' : '', n.learned ? 'learned' : '']"
+            @mouseenter="hoveredMapNodeId = n.id"
+            @mouseleave="hoveredMapNodeId = null"
+            @click="focusNode(n.id)"
+          >
+            <circle class="map-node-halo" :cx="n.sx" :cy="n.sy" :r="n.r + 0.95" />
+            <circle class="map-node-core" :cx="n.sx" :cy="n.sy" :r="Math.max(1.05, n.r)" />
+            <circle class="map-node-ring" :cx="n.sx" :cy="n.sy" :r="n.r + 0.55" />
+          </g>
+          <text
+            v-for="n in quickMap.nodes.filter(x => x.label && x.inView)"
+            :key="`label-${n.id}`"
+            :x="Math.min(96, n.sx + n.r + 0.9)"
+            :y="Math.max(4, n.sy - (n.r + 0.5))"
+            class="map-label"
+          >
+            {{ n.title.length > 26 ? `${n.title.slice(0, 26)}...` : n.title }}
+          </text>
+        </svg>
+        <div v-if="hoveredMapNode" class="map-hover-card">
+          <strong>{{ hoveredMapNode.title }}</strong>
+          <span>{{ hoveredMapNode.nodeType }} · {{ hoveredMapNode.degree }} links</span>
+        </div>
+      </div>
+      <div class="map-hint-row">
+        <div class="map-hint">
+          WASD or drag mouse to pan · Mouse wheel or {{ settings.keys.graphZoomIn.toUpperCase() }}/{{
+            settings.keys.graphZoomOut.toUpperCase()
+          }}
+          to zoom · 0 reset
+        </div>
+        <div class="map-stats">
+          {{ mapStats.nodes }} nodes · {{ mapStats.edges }} links · {{ mapStats.pinned }} pinned
+        </div>
+      </div>
     </div>
   </OverlayShell>
 </template>
 
 <style scoped>
+.buffer-switcher {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--app-overlay-border);
+}
+
 .buffer-tabs {
   display: flex;
   gap: 8px;
@@ -803,5 +766,4 @@ useEventListener(
     white-space: normal;
   }
 }
-
 </style>

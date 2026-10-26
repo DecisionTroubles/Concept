@@ -1,148 +1,121 @@
 import type { GraphResourceState, GraphSessionState } from '@/stores/graph/shared'
 import type { ReturnTypeUseSettings } from '@/stores/graph/types'
-import { graphTrace } from '@/stores/graph/debug'
-import { createSolarFocusState, createWorldFocusState, isSolarFocusState } from '@/scene/model/focusState'
-
-interface GraphFocusActionsOptions {
+import { createSolarFocusState, createWorldFocusState } from '@/scene/model/focusState'
+import { isChildOf, parentIds, cloneFrame, type NavigationFrame } from '@/app/navigation/history'
+interface Options {
   state: GraphResourceState
   session: GraphSessionState
   settings: ReturnTypeUseSettings
   setConnectionLayerSelection: (ids: string[]) => void
 }
-
-function focusParentId(node: { parent_node_id: string | null } | null | undefined): string | null {
-  return node?.parent_node_id ?? null
-}
-
-function isSublayerNode(node: { parent_node_id: string | null } | null | undefined): boolean {
-  return typeof node?.parent_node_id === 'string' && node.parent_node_id.length > 0
-}
-
-export function createGraphFocusActions(options: GraphFocusActionsOptions) {
-  const { state, session, settings, setConnectionLayerSelection } = options
-
-  function currentWorldSettings() {
-    return settings.getWorldSettings(state.worldConfig.value?.id ?? null)
+export function createGraphFocusActions({ state, session, settings, setConnectionLayerSelection }: Options) {
+  function frame(): NavigationFrame {
+    return cloneFrame({
+      focus: session.focusState.value,
+      selectedNodeId: session.selectedNodeId.value,
+      connectionLayerIds: state.activeConnectionLayerIds.value,
+      layerIds: state.activeLayerIds.value,
+      camera: session.navigationCamera.value,
+    })
   }
-
-  function focusOverlaySelectionForEntry(): string[] {
-    const mode = currentWorldSettings().focusOverlayEntryMode
-    if (mode === 'inherit') return [...state.activeConnectionLayerIds.value]
-    if (mode === 'none') return []
-    return state.connectionLayers.value.map(layer => layer.id)
+  function apply(next: NavigationFrame) {
+    session.focusState.value = { ...next.focus }
+    session.selectedNodeId.value = next.selectedNodeId
+    session.navigationCamera.value = cloneFrame(next).camera
+    setConnectionLayerSelection(next.connectionLayerIds)
+    if (next.layerIds) state.activeLayerIds.value = [...next.layerIds]
+    session.focusViewVersion.value++
+    session.cameraRestoreVersion.value++
   }
-
   function openFocusView(rootId?: string | null) {
     const id = rootId ?? session.selectedNodeId.value
-    if (!id) return
-    if (isSolarFocusState(session.focusState.value) && session.focusState.value.rootNodeId === id) {
-      graphTrace('focus.open.skip', {
-        id,
-        focusViewActive: session.focusViewActive.value,
-        focusRootNodeId: session.focusRootNodeId.value,
-      })
-      return
-    }
-
-    graphTrace('focus.open', {
-      id,
-      selectedNodeId: session.selectedNodeId.value,
-      focusViewActive: session.focusViewActive.value,
-      focusRootNodeId: session.focusRootNodeId.value,
-      activeConnectionLayerIds: [...state.activeConnectionLayerIds.value],
-    })
-
-    session.focusOverlayParentSelection.value = [...state.activeConnectionLayerIds.value]
+    if (!id || !state.nodes.value.some(node => node.id === id)) return
+    if (session.focusState.value.mode === 'solar' && session.focusState.value.rootNodeId === id) return
+    session.navigationBack.value.push(frame())
+    session.navigationForward.value = []
     session.focusState.value = createSolarFocusState(id)
-    if (session.selectedNodeId.value !== id) session.selectedNodeId.value = id
-    session.focusViewVersion.value += 1
-    setConnectionLayerSelection(focusOverlaySelectionForEntry())
+    session.selectedNodeId.value = id
+    session.focusViewVersion.value++
+    const mode = settings.getWorldSettings(state.worldConfig.value?.id ?? null).focusOverlayEntryMode
+    if (mode === 'all') setConnectionLayerSelection(state.connectionLayers.value.map(layer => layer.id))
+    else if (mode === 'none') setConnectionLayerSelection([])
   }
-
+  function focusNote(id: string) {
+    if (!state.nodes.value.some(node => node.id === id)) return
+    const hasChildren = state.nodes.value.some(node => node.parent_node_ids.includes(id) || node.parent_node_id === id)
+    if (hasChildren) openFocusView(id)
+    else {
+      const node = state.nodes.value.find(node => node.id === id)!
+      const current = session.focusState.value
+      const parent = parentIds(node).find(parent => state.nodes.value.some(note => note.id === parent))
+      const deepFromOverview =
+        current.mode === 'world' &&
+        parent &&
+        state.nodes.value.some(note => note.id === parent && parentIds(note).length > 0)
+      if (
+        deepFromOverview ||
+        (current.mode === 'solar' && !isChildOf(node, current.rootNodeId) && id !== current.rootNodeId)
+      ) {
+        if (parent) openFocusView(parent)
+        else goWorldOverview()
+      }
+      if (session.focusState.value.mode === 'solar') setFocusCursorNode(id)
+    }
+    session.selectedNodeId.value = id
+    session.focusVersion.value++
+  }
+  function goNavigationBack() {
+    const previous = session.navigationBack.value.pop()
+    if (!previous) return
+    session.navigationForward.value.push(frame())
+    apply(previous)
+  }
+  function goNavigationForward() {
+    const next = session.navigationForward.value.pop()
+    if (!next) return
+    session.navigationBack.value.push(frame())
+    apply(next)
+  }
   function closeFocusView() {
-    if (!session.focusViewActive.value && session.focusRootNodeId.value === null) {
-      graphTrace('focus.close.skip', {
-        focusViewActive: session.focusViewActive.value,
-        focusRootNodeId: session.focusRootNodeId.value,
-      })
+    if (session.navigationBack.value.length) {
+      const preserve = !settings.getWorldSettings(state.worldConfig.value?.id ?? null).restoreOverlaySelectionOnExit
+      const overlays = [...state.activeConnectionLayerIds.value]
+      goNavigationBack()
+      if (preserve) setConnectionLayerSelection(overlays)
       return
     }
-
-    const previousSelection = session.focusOverlayParentSelection.value
-    const selected = session.selectedNodeId.value
-      ? (state.nodes.value.find(node => node.id === session.selectedNodeId.value) ?? null)
-      : null
-    const parentId = focusParentId(selected)
-    const nextSelection =
-      selected && isSublayerNode(selected) && parentId ? parentId : session.selectedNodeId.value
-
-    graphTrace('focus.close', {
-      selectedNodeId: session.selectedNodeId.value,
-      selectedParentId: parentId,
-      nextSelection,
-      focusRootNodeId: session.focusRootNodeId.value,
-      focusCursorNodeId: session.focusCursorNodeId.value,
-      restoreOverlaySelectionOnExit: currentWorldSettings().restoreOverlaySelectionOnExit,
-      previousSelection,
-    })
-
     session.focusState.value = createWorldFocusState()
-    session.focusOverlayParentSelection.value = null
-    session.focusViewVersion.value += 1
-
-    if (nextSelection !== session.selectedNodeId.value) session.selectedNodeId.value = nextSelection
-    if (currentWorldSettings().restoreOverlaySelectionOnExit && previousSelection) {
-      setConnectionLayerSelection(previousSelection)
-    }
+    session.focusViewVersion.value++
   }
-
   function toggleFocusView(rootId?: string | null) {
     const id = rootId ?? session.selectedNodeId.value
-    if (!id) return
-    graphTrace('focus.toggle', {
-      id,
-      focusViewActive: session.focusViewActive.value,
-      focusRootNodeId: session.focusRootNodeId.value,
-      selectedNodeId: session.selectedNodeId.value,
-    })
-    if (session.focusViewActive.value) {
-      closeFocusView()
-      return
-    }
-    openFocusView(id)
+    if (session.focusState.value.mode === 'solar' && session.focusState.value.rootNodeId === id) closeFocusView()
+    else openFocusView(id)
   }
-
   function setFocusCursorNode(id: string | null) {
-    if (session.focusCursorNodeId.value === id) {
-      graphTrace('focus.setCursor.skip', { id })
-      return
-    }
-    graphTrace('focus.setCursor', {
-      from: session.focusCursorNodeId.value,
-      to: id,
-      focusRootNodeId: session.focusRootNodeId.value,
-      selectedNodeId: session.selectedNodeId.value,
-    })
-    if (!id || !isSolarFocusState(session.focusState.value)) return
-    session.focusState.value = createSolarFocusState(session.focusState.value.rootNodeId, id)
+    if (id && session.focusState.value.mode === 'solar')
+      session.focusState.value = createSolarFocusState(session.focusState.value.rootNodeId, id)
   }
-
   function selectFocusNode(id: string) {
-    graphTrace('focus.selectNode', {
-      id,
-      selectedNodeId: session.selectedNodeId.value,
-      focusCursorNodeId: session.focusCursorNodeId.value,
-      focusRootNodeId: session.focusRootNodeId.value,
-    })
     setFocusCursorNode(id)
-    if (session.selectedNodeId.value !== id) session.selectedNodeId.value = id
+    session.selectedNodeId.value = id
   }
-
+  function goWorldOverview() {
+    if (session.focusState.value.mode === 'world') return
+    session.navigationBack.value.push(frame())
+    session.navigationForward.value = []
+    session.focusState.value = createWorldFocusState()
+    session.focusViewVersion.value++
+  }
   return {
     openFocusView,
     closeFocusView,
     toggleFocusView,
     setFocusCursorNode,
     selectFocusNode,
+    goNavigationBack,
+    goNavigationForward,
+    goWorldOverview,
+    focusNote,
   }
 }

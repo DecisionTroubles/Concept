@@ -1,483 +1,136 @@
-# World Pack Guide
+# Editable packs
 
-This guide explains the current pack workflow in plain terms.
+A pack owns an independent knowledge workspace. Its world is its spatial presentation. Notes, subsets, visibility layers, semantic relations, templates and assets resolve within that pack. Exported runtime JSON is a derived artifact, not a second authoring authority.
 
-The short version:
+## Formats
 
-- author packs as a source-pack folder
-- keep long content in Markdown
-- keep metadata and structure in TOML
-- let the app/compiler produce runtime `pack.json`
+The reader accepts source-v1 and runtime 2 for compatibility. New scaffolds and exports use source-v2 and runtime 3. Legacy parent shorthand is converted to anchored subsets before acceptance. Duplicate labels are permitted; duplicate IDs are rejected.
 
-Do not start by hand-writing one giant `pack.json` unless you are only maintaining legacy data.
-
-## The Mental Model
-
-A world pack has four kinds of information:
-
-1. graph structure
-2. node content
-3. visual/layout hints
-4. compiled runtime data
-
-The source-pack format splits those up so the files stay readable.
-
-## Source Pack Folder
-
-Use this structure:
-
-```txt
-your-world/
-  pack.toml
-  theme.toml
-  note-types/
-    *.toml
-  relation-kinds/
-    *.toml
-  layers/
-    *.toml
-  connection-layers/
-    *.toml
-  groups/
-    *.toml
-  nodes/
-    *.md
+```text
+pack.toml
+notes/<filename>.md
+note-types/<filename>.toml
+subsets/<filename>.toml
+layers/<filename>.toml
+relation-kinds/<filename>.toml
+relation-layers/<filename>.toml
+relations/<filename>.toml
+relation-groups/<filename>.toml
+assets/<content-hash>.<extension>
 ```
 
-Rules:
+Optional theme.toml remains supported. Legacy nodes/, connection-layers/ and groups/ are readable. Embedded IDs identify documents, so renaming a file does not rename its note. Export hashes IDs unsuitable for filenames rather than interpreting them as paths.
 
-- `pack.toml` is required
-- `nodes/*.md` are required
-- config-like files use TOML
-- node content uses Markdown with TOML frontmatter
-- runtime `pack.json` is generated from this source pack
-
-## Why This Format
-
-It is easier for both humans and LLMs because:
-
-- one node lives in one file
-- real content is readable Markdown
-- metadata is structured but not noisy
-- diffs are small
-- links are local to the node that owns them
-
-## What Goes Where
-
-### `pack.toml`
-
-World identity and defaults.
-
-Example:
+## Manifest
 
 ```toml
-version = "source-v1"
+version = "source-v2"
 
 [world]
-id = "starter-example"
-name = "Starter Example"
-description = "Small starter world."
-root_node = "welcome"
-default_note_type = "starter-concept"
+id = "systems"
+name = "Systems"
+root_notes = ["feedback"]
+default_note_type = "concept"
 
 [authoring]
-default_group = "core"
 default_layer = "main"
 
 [layout]
-mode = "force"
-node_spacing = 7.0
-group_spacing = 18.0
-focus_child_radius = 8.0
-allow_explicit_positions = true
-
-[build]
-emit_runtime_pack = true
-runtime_pack_version = "2"
+mode = "solar"
 ```
 
-Important:
+The stable world ID is also the pack identity. A display-name change does not change ownership. The renderer currently discovers overview roots through containment; honoring every authored root/view configuration remains an implementation gate.
 
-- `version` must be `source-v1`
-- `root_node` must point to a real node
-- runtime pack version stays `2`
+## Note
 
-## `theme.toml`
+```markdown
++++
+id = "feedback"
+title = "Feedback"
+node_type = "concept"
+note_type = "concept"
+layers = ["main"]
+tags = ["systems"]
 
-World-level visual defaults.
+[fields]
+Summary = "Outputs can affect future inputs."
 
-Example:
+[[pages]]
+kind = "content"
+id = "overview"
+title = "The idea"
+layout = "article"
 
-```toml
-[node_types.concept]
-color = "#8fb3ff"
-emissive = "#314e93"
-radius = 1.0
+[[pages.blocks]]
+kind = "markdown"
+id = "explanation"
+text = "# Feedback\n\nFollow the loop, then ask what it amplifies."
++++
+Long Markdown belongs here. Fenced code and Unicode headings are retained.
 ```
 
-Use this for:
+In source-v2, explicit field keys are authoritative; English headings do not infer field identity. Legacy source-v1 retains its compatibility mapping. A plain note may omit note_type. Every note still has a readable fallback.
 
-- node colors
-- emissive defaults
-- shared visual identity
+Pages are ordered, with article, split, gallery or sequence layouts. Blocks use generated Rust/TypeScript discriminated unions: markdown, field, code, image, audio, video, callout, relations and noteLink. IDs are stable and unique within a note. Links and media must resolve in the owning pack. Extension pages provide extension_id and fallback_markdown.
 
-## `groups/*.toml`
-
-Visual/layout clustering for nodes.
-
-Example:
+## Organization and links
 
 ```toml
-id = "types"
-label = "Types"
-
-[style]
-color = "#38bdf8"
-emissive = "#155e75"
-
-[layout]
-cohesion = 1.2
-intra_spacing = 7.0
-inter_spacing = 18.0
+# subsets/feedback.toml
+id = "feedback-system"
+anchor_note_id = "feedback"
+members = ["reinforcement", "balance"]
 ```
 
-Use groups for:
-
-- local visual identity
-- layout cohesion hints
-
-Do not use groups as a replacement for edges.
-
-## `layers/*.toml`
-
-World navigation layers.
-
-Example:
+A note may be in several subsets, but an anchor owns at most one subset and containment cannot cycle. Removing membership does not remove the note. Layers are independently selectable visibility groups. Relation layers control visible links.
 
 ```toml
+# layers/main.toml
 id = "main"
 label = "Main"
+display_order = 0
+
+# relation-layers/connections.toml uses the same basic shape.
 ```
 
-Use layers for:
-
-- world-level visibility organization
-- layer metadata
-
-## `connection-layers/*.toml`
-
-How links are styled and grouped visually.
-
-Example:
-
 ```toml
-id = "gradual"
-label = "Gradual"
-
-[style]
-color = "#f59e0b"
-width = 2.0
-opacity = 0.85
-shape = "arc"
-dash_size = 0.0
-gap_size = 0.0
-```
-
-Use connection layers for:
-
-- edge color
-- width
-- line style
-- edge grouping
-
-## `relation-kinds/*.toml`
-
-Semantic meaning of a relation.
-
-Example:
-
-```toml
-id = "progression"
-label = "Progression"
-description = "A recommended next concept."
+# relation-kinds/explains.toml
+id = "explains"
+label = "Explains"
 directed = true
 default_weight = 1.0
 ```
 
-Keep this separate from connection layers:
-
-- relation kind = meaning
-- connection layer = how it is shown
-
-## `note-types/*.toml`
-
-Node schema and viewer page structure.
-
-Example:
-
 ```toml
-id = "concept-basic"
-name = "Concept Basic"
-is_default = true
+# relations/loop-example.toml
+id = "loop-example"
+source_id = "feedback"
+target_id = "balance"
+relation_id = "explains"
+edge_type = "Explains"
+connection_layer_membership = ["connections"]
 
-[[fields]]
-key = "Summary"
-label = "Summary"
-type = "string"
-widget = "text"
-
-[[fields]]
-key = "Details"
-label = "Details"
-type = "string"
-widget = "markdown"
-
-[[fields]]
-key = "Example"
-label = "Example"
-type = "string"
-widget = "long_text"
-
-[[pages]]
-id = "overview"
-label = "Overview"
-kind = "content"
-fields = ["Summary", "Details"]
-
-[[pages]]
-id = "example"
-label = "Example"
-kind = "content"
-fields = ["Example"]
-
-[[pages]]
-id = "connections"
-label = "Connections"
-kind = "built_in"
-source = "connections"
+[metadata]
+example = true
 ```
 
-This compiles into the runtime note type structure automatically.
+Relation groups contain id, name and an ordered relations array. Full relation schemas, inverse labels, endpoint constraints and their editor are still being completed; arbitrary preserved metadata is not a substitute for enforced rules.
 
-## `nodes/*.md`
+## Preservation and synchronization
 
-This is where most real authoring happens.
+Exports include runtime_metadata for round-tripping runtime metadata not represented by simpler source fields. Treat that table as preserved compatibility/extension data. Existing TOML is patched with toml_edit, retaining unknown keys and comments where its representation permits. Unchanged Markdown bodies retain their bytes. This is not a claim that all modified TOML bytes stay identical.
 
-Each node is:
+App saves accept a database revision and source jobs together. File jobs verify expected bytes and retain failed/conflicted work. External scans compile the full affected directory, validate references, and three-way merge against the synchronized baseline. Invalid files remain untouched. Overlapping changes get an explicit preview; stale previews are rejected. File deletion is accepted only if the whole resulting pack remains valid. Removed managed documents are recoverable in .concept-trash.
 
-- TOML frontmatter
-- Markdown body
+The current adapter rescans on focus and every five seconds. A native debounced watcher, job cancellation and exclusive cross-process workspace leasing remain release work. Keep sources and migration backups until you have checked representative content.
 
-Example:
+Use Export editable source into an empty directory for a portable recovery copy. Copy note/system creates new identities in the destination pack, remaps internal references, retains media bytes and excludes study history. Links outside the selected copy are omitted and counted.
 
-```md
-+++
-id = "enum"
-title = "enum"
-node_type = "concept"
-note_type = "concept-basic"
-group = "types"
-layer = "main"
-tags = ["odin", "state"]
-parent = ""
+## Headless tools
 
-[placement]
-locked = false
-
-[[links]]
-to = "declaration"
-relation = "progression"
-layers = ["gradual"]
-+++
-
-# Summary
-Finite named set of values.
-
-# Details
-Enums make state explicit and safe.
-
-# Example
-```odin
-Color :: enum {
-    Red,
-    Green,
-    Blue,
-}
-```
+```sh
+cargo run -p concept-pack --bin concept-pack -- validate tests/fixtures/space
+cargo test --workspace
 ```
 
-### Required frontmatter fields
-
-- `id`
-- `title`
-- `node_type`
-- `note_type`
-
-### Common optional fields
-
-- `group`
-- `layer`
-- `tags`
-- `parent`
-- `[placement]`
-- `[[links]]`
-- `[style_override]`
-- `[metadata]`
-
-## Links
-
-Links are authored per node.
-
-Example:
-
-```toml
-[[links]]
-to = "package"
-relation = "semantic"
-layers = ["concept"]
-
-[[links]]
-to = "enum-state-vocabulary"
-relation = "sublayer"
-layers = ["focus"]
-```
-
-Each link becomes a runtime edge.
-
-Use:
-
-- `to` for the target node id
-- `relation` for meaning
-- `layers` for edge display grouping
-
-Optional:
-
-- `weight`
-- `bidirectional`
-- `metadata`
-
-## Placement
-
-Source packs are hints-first, not coordinates-first.
-
-That means:
-
-- most nodes should not need explicit coordinates
-- spacing usually belongs to world/group/layer hints
-- explicit coordinates are only for exceptions
-
-Example:
-
-```toml
-[placement]
-x = 4.0
-y = 0.0
-z = -2.0
-locked = true
-```
-
-Use explicit placement sparingly.
-
-## Markdown Headings -> Note Fields
-
-The compiler maps headings into note fields.
-
-Preferred direct mappings:
-
-- `# Overview`
-- `# Summary`
-- `# Why`
-- `# Example`
-- `# Pitfall`
-- `# Signals`
-
-If the note type does not have an exact field match, the compiler applies fallback semantic mapping.
-
-So:
-
-- `Summary`, `Meaning`, `Function`, `Main`, `Concept` tend to map into overview-like fields
-- `Why`, `WhyItMatters`, `Usage`, `When` tend to map into explanation fields
-- `Example`, `ExampleCode`, `Diagram`, `Visual` tend to map into example fields
-
-Unknown headings are warned about instead of silently disappearing.
-
-## The Actual Runtime
-
-Runtime still loads canonical `pack.json` v2.
-
-That is intentional.
-
-The workflow is:
-
-1. author source pack
-2. validate source pack
-3. compile source pack
-4. load runtime `pack.json`
-
-So `pack.json` is still important, but it is a build artifact, not the preferred authoring format.
-
-## Local World Creation In The App
-
-When you create a new local world in the app now, it creates:
-
-- a source-pack folder
-- a compiled `pack.json`
-
-Important:
-
-- “blank” world means minimal valid scaffold, not zero files
-- it still includes one root node so the pack stays valid
-
-## Legacy Runtime Packs
-
-Old raw `pack.json` packs still work.
-
-Use them when:
-
-- you already have one
-- you are maintaining compatibility
-
-Do not choose them as the default format for new work.
-
-## Recommended Workflow
-
-For a new world:
-
-1. create a new local world in the app, or create a source-pack folder yourself
-2. edit `pack.toml`
-3. define one note type
-4. define one layer and one connection layer
-5. author nodes in `nodes/*.md`
-6. validate/compile
-7. load the compiled world
-
-Start small:
-
-- one note type
-- one group
-- one layer
-- one relation kind
-- 3 to 10 nodes
-
-Then expand.
-
-## What Not To Do
-
-Avoid:
-
-- one giant hand-written `pack.json`
-- putting all content into TOML strings
-- repeating colors/layout numbers on every node
-- inventing a custom DSL
-- using explicit coordinates everywhere
-
-## Current Limitation
-
-In-app node editing still edits the runtime world state.
-
-That means:
-
-- source-pack authoring is now the preferred disk format
-- but in-app editing does not yet round-trip back into source-pack files
-
-That is a later phase.
+These commands run the pack compiler and tests. They do not launch Tauri.

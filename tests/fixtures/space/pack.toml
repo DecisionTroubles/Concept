@@ -1,0 +1,14 @@
+version = "source-v2"
+
+[world]
+id = "systems-space"
+name = "Systems Space"
+root_notes = ["systems"]
+default_note_type = "concept"
+
+[authoring]
+default_layer = "main"
+
+[layout]
+mode = "solar"
+focus_child_radius = 10.0

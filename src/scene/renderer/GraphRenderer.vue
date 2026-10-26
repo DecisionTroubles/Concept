@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { Html, Line2, OrbitControls } from '@tresjs/cientos'
-import { useTres } from '@tresjs/core'
-import { useEventListener, useRafFn } from '@vueuse/core'
+import { moveCamera, clearOrbitInertia } from '@/scene/controller/cameraMovement'
+import InstancedNodes from './InstancedNodes.vue'
+import BatchedEdges from './BatchedEdges.vue'
+import { useFlyControls } from '@/scene/controller/useFlyControls'
+import { Html, OrbitControls } from '@tresjs/cientos'
+import { useTres, useLoop } from '@tresjs/core'
 import * as THREE from 'three'
+import { useSurfaces } from '@/app/shell/surfaces'
 import { computed, shallowRef, watch } from 'vue'
 import type { SceneSnapshot, SceneSnapshotNode } from '@/scene/model/sceneSnapshot'
 import type { useCameraController } from '@/scene/controller/useCameraController'
 import { useSceneHudState } from '@/scene/controller/useSceneHudState'
 import { projectHud } from '@/scene/projection/hudProjection'
+import { frameScene } from '@/scene/controller/frameScene'
 
 const props = defineProps<{
   snapshot: SceneSnapshot
@@ -24,40 +29,71 @@ const emit = defineEmits<{
   'background-clicked': [position: { x: number; y: number; z: number }]
 }>()
 
+const initialCameraPosition: [number, number, number] = [0, 8, 28]
 const controlsRef = shallowRef()
 const coreLightRef = shallowRef<THREE.PointLight | null>(null)
 const settings = useSettings()
 const editorMode = useEditorMode()
+const graphStore = useGraphStore()
+const surfaces = useSurfaces()
 const hudState = useSceneHudState()
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const tres = useTres() as any
+const tres = useTres()
+const { onBeforeRender, onRender } = useLoop()
+const flyActive = computed(() => surfaces.current.value.kind === 'scene' && editorMode.mode.value === 'fly')
+function getControls() {
+  const raw = controlsRef.value
+  return raw?.instance ?? raw?.value ?? raw
+}
+useFlyControls(
+  flyActive,
+  () => {
+    const controls = getControls()
+    return controls?.object
+      ? { camera: controls.object as THREE.PerspectiveCamera, target: controls.target as THREE.Vector3 }
+      : null
+  },
+  cameraControllerInterrupt
+)
+function cameraControllerInterrupt() {
+  props.cameraController.userInteracted()
+}
+watch(
+  flyActive,
+  active => {
+    const controls = getControls()
+    if (!controls) return
+    if (active) props.cameraController.userInteracted()
+    controls.enabled = surfaces.current.value.kind === 'scene' && !active
+    clearOrbitInertia(controls.object, controls)
+    controls.enableDamping = !active
+  },
+  { flush: 'post' }
+)
+watch(
+  () => [graphStore.focusViewVersion, graphStore.cameraFrameVersion],
+  () => editorMode.leaveFly(),
+  { flush: 'sync' }
+)
+let framedContext: string | null = null
+let restoreVersion = graphStore.cameraRestoreVersion
+let frameVersion = graphStore.cameraFrameVersion
 
-const cameraPos = new THREE.Vector3()
+const cameraPos = shallowRef(new THREE.Vector3())
 let pulseT = 0
 const placementY = computed(() => {
   const activeNode = props.snapshot.nodes.find(node => node.id === props.snapshot.activeNodeId)
   return activeNode?.y ?? 0
 })
 
-const activeIndex = computed(() => hudState.activeIndex.value)
+function selectNode(id: string) {
+  if (editorMode.mode.value === 'fly') return
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  emit('node-clicked', id)
+}
 
 function nodeGeometryDetail(): number {
   return settings.graphics.nodeDetail
-}
-
-function sphereSegments(): [number, number] {
-  const detail = nodeGeometryDetail()
-  if (detail <= 0) return [12, 9]
-  if (detail === 1) return [18, 14]
-  return [24, 18]
-}
-
-function torusSegments(): [number, number] {
-  const detail = nodeGeometryDetail()
-  if (detail <= 0) return [8, 16]
-  if (detail === 1) return [12, 24]
-  return [16, 32]
 }
 
 function haloSegments(): [number, number] {
@@ -69,9 +105,10 @@ function haloSegments(): [number, number] {
 
 function nodeLabelOpacity(node: SceneSnapshotNode): number {
   if (node.hovered || node.selected) return 1
-  const dx = cameraPos.x - node.x
-  const dy = cameraPos.y - node.y
-  const dz = cameraPos.z - node.z
+  if (props.snapshot.nodes.length <= 24) return 0.9
+  const dx = cameraPos.value.x - node.x
+  const dy = cameraPos.value.y - node.y
+  const dz = cameraPos.value.z - node.z
   const dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
   if (node.labelPriority === 'high') {
     if (dist <= 20) return 1
@@ -111,7 +148,7 @@ watch(
   () => settings.graphics.fogDensity,
   density => {
     try {
-      const scene: THREE.Scene | undefined = tres?.scene?.value ?? tres?.scene
+      const scene = tres.scene.value
       if (scene?.fog instanceof THREE.FogExp2) scene.fog.density = density
     } catch {
       // ignore early setup races
@@ -120,52 +157,72 @@ watch(
   { immediate: true }
 )
 
-useEventListener(window, 'pointerdown', () => {
-  props.cameraController.clearFocusRequest()
-})
-
-useRafFn(({ delta }) => {
-  const raw = controlsRef.value
-  const controls = raw?.instance ?? raw
+watch(
+  () => graphStore.cameraRestoreVersion,
+  () => {
+    props.cameraController.requestFocus({
+      position: new THREE.Vector3(...graphStore.navigationCamera.position),
+      target: new THREE.Vector3(...graphStore.navigationCamera.target),
+    })
+  }
+)
+onBeforeRender(({ delta }) => {
+  const controls = getControls()
   if (!controls?.object) return
   const camera = controls.object as THREE.PerspectiveCamera
-  const speed = 14 * (delta / 1000)
+  const context = JSON.stringify([graphStore.worldConfig?.id, props.snapshot.mode, props.snapshot.focusRootNodeId])
+  if (props.snapshot.nodes.length && (framedContext !== context || frameVersion !== graphStore.cameraFrameVersion)) {
+    const restoring = restoreVersion !== graphStore.cameraRestoreVersion
+    if (!restoring && (!props.cameraController.hasFocusRequest() || frameVersion !== graphStore.cameraFrameVersion)) {
+      const frame = frameScene(props.snapshot.nodes, camera.aspect, camera.fov, {
+        direction: framedContext === null ? undefined : camera.position.clone().sub(controls.target),
+      })
+      if (frame)
+        props.cameraController.requestFocus({
+          ...frame,
+          immediate: framedContext === null,
+        })
+    }
+    framedContext = context
+    frameVersion = graphStore.cameraFrameVersion
+  }
+  restoreVersion = graphStore.cameraRestoreVersion
 
-  if (editorMode.mode.value === 'fly' && props.activeKeys.size > 0) {
-    const forward = new THREE.Vector3()
-    const right = new THREE.Vector3()
-    const move = new THREE.Vector3()
-    const up = new THREE.Vector3(0, 1, 0)
-
-    camera.getWorldDirection(forward)
-    forward.y = 0
-    forward.normalize()
-    right.crossVectors(forward, up).normalize()
-
-    if (props.activeKeys.has(settings.keys.flyForward)) move.addScaledVector(forward, speed)
-    if (props.activeKeys.has(settings.keys.flyBack)) move.addScaledVector(forward, -speed)
-    if (props.activeKeys.has(settings.keys.flyLeft)) move.addScaledVector(right, -speed)
-    if (props.activeKeys.has(settings.keys.flyRight)) move.addScaledVector(right, speed)
-    if (props.activeKeys.has(settings.keys.flyDown)) move.y -= speed
-    if (props.activeKeys.has(settings.keys.flyUp)) move.y += speed
-
-    camera.position.add(move)
-    controls.target.add(move)
-    controls.update()
-    props.cameraController.clearFocusRequest()
+  if (
+    surfaces.current.value.kind === 'scene' &&
+    moveCamera(camera, controls.target, props.activeKeys, settings.keys, editorMode.mode.value, delta)
+  ) {
+    props.cameraController.userInteracted()
+    if (!flyActive.value) controls.update()
+    else camera.updateMatrixWorld(true)
   }
 
-  props.cameraController.consumeFrame(camera, controls)
+  props.cameraController.consumeFrame(camera, controls, delta)
 
   if (coreLightRef.value) {
-    pulseT += delta / 1000
+    pulseT += delta
     coreLightRef.value.intensity = 55 + 22 * Math.sin(pulseT * 0.4)
   }
-
-  cameraPos.copy(camera.position)
+})
+onRender(() => {
+  const controls = getControls()
+  if (!controls?.object) return
+  const camera = controls.object as THREE.PerspectiveCamera
+  camera.updateMatrixWorld(true)
+  graphStore.navigationCamera.position = camera.position.toArray()
+  graphStore.navigationCamera.target = controls.target.toArray()
+  if (cameraPos.value.distanceToSquared(camera.position) > 0.01) cameraPos.value = camera.position.clone()
 
   if (editorMode.mode.value !== 'fly' && props.snapshot.activeNodeId) {
-    hudState.updateHud(projectHud(props.snapshot, camera))
+    const viewport = tres.renderer.domElement.getBoundingClientRect()
+    hudState.updateHud(
+      projectHud(props.snapshot, camera, {
+        width: viewport.width,
+        height: viewport.height,
+        x: viewport.x,
+        y: viewport.y,
+      })
+    )
   } else {
     hudState.clearHud()
   }
@@ -173,29 +230,30 @@ useRafFn(({ delta }) => {
 </script>
 
 <template>
-  <TresPerspectiveCamera :position="[0, 8, 28]" :fov="60" />
-  <OrbitControls ref="controlsRef" enable-damping :damping-factor="0.05" />
+  <TresPerspectiveCamera :position="initialCameraPosition" :fov="60" />
+  <OrbitControls
+    ref="controlsRef"
+    :enabled="surfaces.current.value.kind === 'scene' && editorMode.mode.value !== 'fly'"
+    @start="cameraController.userInteracted()"
+    :enable-damping="editorMode.mode.value !== 'fly'"
+    :damping-factor="0.05"
+  />
 
   <TresHemisphereLight sky-color="#2a3a66" ground-color="#08080f" :intensity="0.7" />
   <TresDirectionalLight :position="[12, 20, 8]" color="#ccd8ff" :intensity="1.8" />
-  <TresPointLight ref="coreLightRef" :position="[0, 0, 0]" color="#4466ee" :intensity="55" :distance="42" :decay="1.8" />
+  <TresPointLight
+    ref="coreLightRef"
+    :position="[0, 0, 0]"
+    color="#4466ee"
+    :intensity="55"
+    :distance="42"
+    :decay="1.8"
+  />
   <TresPointLight :position="[0, 16, 0]" color="#5566ff" :intensity="40" :distance="50" :decay="1.5" />
   <TresPointLight :position="[-14, -7, 12]" color="#ff3366" :intensity="28" :distance="40" :decay="2" />
   <TresPointLight :position="[14, -5, -10]" color="#33aaff" :intensity="18" :distance="35" :decay="2" />
 
-  <Line2
-    v-for="edge in snapshot.edges"
-    :key="edge.id"
-    :points="edge.points"
-    :color="edge.color"
-    :line-width="edge.width"
-    :opacity="edge.opacity"
-    :transparent="edge.opacity < 0.999"
-    :dashed="edge.dashed"
-    :dash-size="edge.dashSize"
-    :gap-size="edge.gapSize"
-    :dash-scale="edge.dashScale"
-  />
+  <BatchedEdges :edges="snapshot.edges" />
 
   <TresMesh
     v-if="authorMode"
@@ -210,37 +268,12 @@ useRafFn(({ delta }) => {
   </TresMesh>
 
   <TresGroup>
-    <TresMesh
-      v-for="node in snapshot.nodes"
-      :key="node.id"
-      :position="[node.x, node.y, node.z]"
-      :scale="node.scale"
-      @click="($event: any) => { $event.stopPropagation?.(); emit('node-clicked', node.id) }"
-      @pointer-enter="($event: any) => { $event.stopPropagation?.(); emit('node-hovered', node.id) }"
-      @pointer-leave="($event: any) => { $event.stopPropagation?.(); emit('node-hovered', null) }"
-    >
-      <TresOctahedronGeometry v-if="node.node_type === 'grammar'" :args="[node.radius * 0.85, nodeGeometryDetail()]" />
-      <TresBoxGeometry
-        v-else-if="node.node_type === 'kanji'"
-        :args="[node.radius * 1.2, node.radius * 1.2, node.radius * 1.2]"
-      />
-      <TresIcosahedronGeometry v-else-if="node.node_type === 'concept'" :args="[node.radius * 0.9, nodeGeometryDetail()]" />
-      <TresTorusGeometry
-        v-else-if="node.node_type === 'particle'"
-        :args="[node.radius * 0.7, node.radius * 0.22, torusSegments()[0], torusSegments()[1]]"
-      />
-      <TresSphereGeometry v-else :args="[node.radius, sphereSegments()[0], sphereSegments()[1]]" />
-      <TresMeshStandardMaterial
-        :color="node.color"
-        :emissive="node.emissive"
-        :emissive-intensity="node.emissiveIntensity"
-        :roughness="0.35"
-        :metalness="0.4"
-      />
-    </TresMesh>
+    <InstancedNodes :nodes="snapshot.nodes" @select="selectNode" @hover="emit('node-hovered', $event)" />
 
     <TresMesh
-      v-for="node in settings.graphics.nodeGlowEnabled ? snapshot.nodes : []"
+      v-for="node in settings.graphics.nodeGlowEnabled
+        ? snapshot.nodes.filter(node => node.selected || node.hovered || node.pinned)
+        : []"
       :key="`halo-${node.id}`"
       :position="[node.x, node.y, node.z]"
       :scale="node.scale * 1.05"
@@ -265,22 +298,30 @@ useRafFn(({ delta }) => {
   </TresMesh>
 
   <Html
-    v-for="node in snapshot.nodes"
+    v-for="node in snapshot.nodes
+      .filter(node => nodeLabelOpacity(node) > 0.01)
+      .sort((a, b) => Number(b.selected || b.hovered) - Number(a.selected || a.hovered))
+      .slice(0, 80)"
     :key="`label-${node.id}`"
     :position="[node.x, node.y + node.radius + 0.7, node.z]"
     center
     :sprite="true"
-    :z-index-range="[40, 0]"
+    :z-index-range="[5, 0]"
   >
     <div
       v-if="nodeLabelOpacity(node) > 0.01"
       class="node-label"
       :style="{ opacity: nodeLabelOpacity(node) }"
-      @click.stop="emit('node-clicked', node.id)"
+      @click.stop="selectNode(node.id)"
       @pointerdown.stop
     >
       <span>{{ node.title }}</span>
-      <span class="node-progress-chip" :class="`is-${node.progressStatus}`" :title="`Progress: ${nodeProgressLabel(node)}`">
+      <span
+        v-if="node.selected || node.hovered"
+        class="node-progress-chip"
+        :class="`is-${node.progressStatus}`"
+        :title="`Progress: ${nodeProgressLabel(node)}`"
+      >
         {{ nodeProgressLabel(node) }}
       </span>
     </div>
