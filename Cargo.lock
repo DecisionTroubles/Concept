@@ -351,6 +351,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "concept-mcp"
+version = "0.1.0"
+dependencies = [
+ "concept-domain",
+ "concept-workspace",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "concept-pack"
 version = "0.1.0"
 dependencies = [
@@ -370,10 +380,21 @@ dependencies = [
 name = "concept-storage"
 version = "0.1.0"
 dependencies = [
- "concept-application",
- "concept-domain",
  "rusqlite",
  "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "concept-workspace"
+version = "0.1.0"
+dependencies = [
+ "concept-domain",
+ "concept-storage",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
  "uuid",
 ]
 

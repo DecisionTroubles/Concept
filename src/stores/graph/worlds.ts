@@ -1,4 +1,5 @@
 import type { GraphResourceState, GraphSessionState, GraphStatusState } from '@/stores/graph/shared'
+import { formatFailure } from '@/core/effect/rpc'
 
 const WORLD_PICKER_SEEN_KEY = 'concept:world-picker-startup-seen'
 
@@ -59,19 +60,6 @@ export function createGraphWorldActions(options: GraphWorldActionsOptions) {
     maybeOpenWorldPickerOnStartup()
   }
 
-  async function resetGraphData(resetData: () => Promise<unknown>) {
-    status.isLoading.value = true
-    try {
-      await resetData()
-      resetInteractiveState()
-      await refreshLoadedWorld()
-    } catch (e) {
-      status.error.value = String(e)
-    } finally {
-      status.isLoading.value = false
-    }
-  }
-
   async function switchWorld(selectWorldRpc: (worldId: string) => Promise<unknown>, worldId: string) {
     status.isLoading.value = true
     try {
@@ -81,7 +69,7 @@ export function createGraphWorldActions(options: GraphWorldActionsOptions) {
       markWorldPickerSeen()
       await refreshLoadedWorld()
     } catch (e) {
-      status.error.value = String(e)
+      status.error.value = formatFailure(e)
     } finally {
       status.isLoading.value = false
     }
@@ -95,7 +83,7 @@ export function createGraphWorldActions(options: GraphWorldActionsOptions) {
       session.worldPickerOpen.value = false
       await refreshLoadedWorld()
     } catch (e) {
-      status.error.value = String(e)
+      status.error.value = formatFailure(e)
     } finally {
       status.isLoading.value = false
     }
@@ -122,7 +110,6 @@ export function createGraphWorldActions(options: GraphWorldActionsOptions) {
 
   return {
     initialize,
-    resetGraphData,
     switchWorld,
     reloadActiveWorld,
     markWorldPickerSeen,

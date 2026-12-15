@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { useGraphStore } from '@/stores/graph'
+import { decodeLayerIndex } from '@/core/effect/schemas'
 
 const panelOpen = ref(false)
 const showStructure = ref(true)
@@ -29,14 +30,7 @@ export function useOrganizationControls() {
   }
   function indexed(index: number, relations: boolean) {
     const layers = relations ? graph.connectionLayers : graph.layers
-    const layer =
-      layers.find(layer => {
-        try {
-          return JSON.parse(layer.metadata).index === index
-        } catch {
-          return false
-        }
-      }) ?? layers[index - 1]
+    const layer = layers.find(layer => decodeLayerIndex(layer.metadata) === index) ?? layers[index - 1]
     if (!layer) return
     if (relations) graph.setConnectionLayerSelection([layer.id])
     else {

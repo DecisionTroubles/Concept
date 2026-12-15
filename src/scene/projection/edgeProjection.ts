@@ -52,7 +52,8 @@ export function projectEdges(
           .map(id => layersById.get(id))
           .find(Boolean),
         conn.edge_type,
-        conn.metadata
+        conn.metadata,
+        conn.style
       )
       const a = node.id < conn.target_id ? node.id : conn.target_id
       const b = node.id < conn.target_id ? conn.target_id : node.id

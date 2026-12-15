@@ -1,0 +1,14 @@
+[package]
+name = "concept-mcp"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "concept-mcp"
+path = "src/main.rs"
+
+[dependencies]
+concept-domain = { path = "../concept-domain" }
+concept-workspace = { path = "../concept-workspace" }
+serde.workspace = true
+serde_json.workspace = true

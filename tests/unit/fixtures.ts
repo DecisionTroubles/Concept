@@ -4,6 +4,8 @@ export function note(id: string, parents: string[] = []): Node {
     id,
     pack_id: 'pack',
     parent_node_ids: parents,
+    child_ids: [],
+    depth: parents.length ? 1 : 0,
     layer_ids: ['layer'],
     pages: [],
     title: id,

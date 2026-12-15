@@ -9,6 +9,8 @@ import type {
   GitHubPackSourceInput,
   LocalPackSourceInput,
 } from '@/bindings'
+import { decodeWorldConfig } from '@/core/effect/schemas'
+import { useKnowledgeHierarchy } from '@/stores/graph/hierarchy'
 import {
   createGraphDerivedState,
   createGraphResourceState,
@@ -62,9 +64,14 @@ export const useGraphStore = defineStore('graph', () => {
     resetInteractiveState: sessionActions.resetInteractiveState,
   })
 
-  async function resetGraphData() {
-    await worldActions.resetGraphData(() => useTauRPC().reset_data(true))
-  }
+  const declaredRoots = computed(() => {
+    const rawIds = decodeWorldConfig(resources.worldConfig.value?.config_json).metadata?.root_notes ?? []
+    return rawIds.flatMap(id => {
+      const node = resources.nodes.value.find(item => item.id === id || item.id.endsWith(`:note:${id}`))
+      return node ? [node.id] : []
+    })
+  })
+  const hierarchy = useKnowledgeHierarchy(resources.nodes, resources.connectionLayers, declaredRoots)
 
   async function selectWorld(worldId: string) {
     if (resources.worldConfig.value?.id === worldId) {
@@ -218,6 +225,7 @@ export const useGraphStore = defineStore('graph', () => {
     cameraRestoreVersion: session.cameraRestoreVersion,
     cameraFrameVersion: session.cameraFrameVersion,
     visibleChildLimit: session.visibleChildLimit,
+    levelHorizon: session.levelHorizon,
     goNavigationBack: focusActions.goNavigationBack,
     goNavigationForward: focusActions.goNavigationForward,
     goWorldOverview: focusActions.goWorldOverview,
@@ -266,13 +274,18 @@ export const useGraphStore = defineStore('graph', () => {
     updateNodePosition: resourceActions.updateNodePosition,
     createNode,
     createEdge,
+    connectNotes: resourceActions.connectNotes,
+    deleteEdge: resourceActions.deleteEdge,
+    upsertPerspective: resourceActions.upsertPerspective,
+    deleteNode: resourceActions.deleteNode,
+    setSubset: resourceActions.setSubset,
+    hierarchy,
     createLayer,
     createConnectionLayer,
     setNodeNoteType: resourceActions.setNodeNoteType,
     createNoteType: resourceActions.createNoteType,
     updateNoteType: resourceActions.updateNoteType,
     duplicateNoteType: resourceActions.duplicateNoteType,
-    updateNodeContent: resourceActions.updateNodeContent,
     setNodeProgressStatus: resourceActions.setNodeProgressStatus,
     reviewNode: resourceActions.reviewNode,
     selectNode: sessionActions.selectNode,
@@ -309,7 +322,6 @@ export const useGraphStore = defineStore('graph', () => {
     focusNote: focusActions.focusNote,
     requestFocus: focusActions.focusNote,
     initialize: worldActions.initialize,
-    resetGraphData,
     createLocalWorld,
     selectWorld,
     reloadActiveWorld,

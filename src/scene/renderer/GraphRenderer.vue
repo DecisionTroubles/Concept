@@ -86,6 +86,37 @@ const placementY = computed(() => {
   return activeNode?.y ?? 0
 })
 
+const visibleLabels = computed(() => {
+  const out: Array<{ node: SceneSnapshotNode; opacity: number; progressLabel: string }> = []
+  const cx = cameraPos.value.x
+  const cy = cameraPos.value.y
+  const cz = cameraPos.value.z
+  const total = props.snapshot.nodes.length
+  const sorted = [...props.snapshot.nodes].sort(
+    (a, b) => Number(b.selected || b.hovered) - Number(a.selected || a.hovered)
+  )
+  for (const node of sorted) {
+    let opacity = 0.9
+    if (node.hovered || node.selected) opacity = 1
+    else if (total > 24) {
+      const dx = cx - node.x
+      const dy = cy - node.y
+      const dz = cz - node.z
+      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
+      if (node.labelPriority === 'high') {
+        opacity = dist <= 20 ? 1 : dist >= 78 ? 0 : 1 - (dist - 20) / 58
+      } else {
+        opacity = dist <= 14 ? 1 : dist >= 42 ? 0 : 1 - (dist - 14) / 28
+      }
+    }
+    if (opacity > 0.01) {
+      out.push({ node, opacity, progressLabel: nodeProgressLabel(node) })
+      if (out.length >= 80) break
+    }
+  }
+  return out
+})
+
 function selectNode(id: string) {
   if (editorMode.mode.value === 'fly') return
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -101,23 +132,6 @@ function haloSegments(): [number, number] {
   if (detail <= 0) return [10, 8]
   if (detail === 1) return [14, 10]
   return [18, 14]
-}
-
-function nodeLabelOpacity(node: SceneSnapshotNode): number {
-  if (node.hovered || node.selected) return 1
-  if (props.snapshot.nodes.length <= 24) return 0.9
-  const dx = cameraPos.value.x - node.x
-  const dy = cameraPos.value.y - node.y
-  const dz = cameraPos.value.z - node.z
-  const dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
-  if (node.labelPriority === 'high') {
-    if (dist <= 20) return 1
-    if (dist >= 78) return 0
-    return 1 - (dist - 20) / 58
-  }
-  if (dist <= 14) return 1
-  if (dist >= 42) return 0
-  return 1 - (dist - 14) / 28
 }
 
 function nodeProgressLabel(node: SceneSnapshotNode): string {
@@ -204,14 +218,33 @@ onBeforeRender(({ delta }) => {
     coreLightRef.value.intensity = 55 + 22 * Math.sin(pulseT * 0.4)
   }
 })
+let lastHudSignature = ''
+let lastCamSignature = ''
+let snapshotRevision = 0
+watch(
+  () => props.snapshot,
+  () => {
+    snapshotRevision++
+  }
+)
+
 onRender(() => {
   const controls = getControls()
   if (!controls?.object) return
   const camera = controls.object as THREE.PerspectiveCamera
   camera.updateMatrixWorld(true)
-  graphStore.navigationCamera.position = camera.position.toArray()
-  graphStore.navigationCamera.target = controls.target.toArray()
-  if (cameraPos.value.distanceToSquared(camera.position) > 0.01) cameraPos.value = camera.position.clone()
+
+  const camSig = `${camera.position.x.toFixed(3)},${camera.position.y.toFixed(3)},${camera.position.z.toFixed(3)}|${controls.target.x.toFixed(3)},${controls.target.y.toFixed(3)},${controls.target.z.toFixed(3)}`
+  if (camSig !== lastCamSignature) {
+    lastCamSignature = camSig
+    graphStore.navigationCamera.position = camera.position.toArray()
+    graphStore.navigationCamera.target = controls.target.toArray()
+    if (cameraPos.value.distanceToSquared(camera.position) > 0.25) cameraPos.value = camera.position.clone()
+  }
+
+  const hudSig = `${camSig}|${editorMode.mode.value}|${props.snapshot.activeNodeId ?? ''}|${snapshotRevision}`
+  if (hudSig === lastHudSignature) return
+  lastHudSignature = hudSig
 
   if (editorMode.mode.value !== 'fly' && props.snapshot.activeNodeId) {
     const viewport = tres.renderer.domElement.getBoundingClientRect()
@@ -239,19 +272,19 @@ onRender(() => {
     :damping-factor="0.05"
   />
 
-  <TresHemisphereLight sky-color="#2a3a66" ground-color="#08080f" :intensity="0.7" />
-  <TresDirectionalLight :position="[12, 20, 8]" color="#ccd8ff" :intensity="1.8" />
+  <TresHemisphereLight sky-color="#3a4c70" ground-color="#0b0f17" :intensity="0.85" />
+  <TresDirectionalLight :position="[12, 20, 8]" color="#dce6f7" :intensity="1.5" />
   <TresPointLight
     ref="coreLightRef"
     :position="[0, 0, 0]"
-    color="#4466ee"
-    :intensity="55"
+    color="#5b78b8"
+    :intensity="28"
     :distance="42"
     :decay="1.8"
   />
-  <TresPointLight :position="[0, 16, 0]" color="#5566ff" :intensity="40" :distance="50" :decay="1.5" />
-  <TresPointLight :position="[-14, -7, 12]" color="#ff3366" :intensity="28" :distance="40" :decay="2" />
-  <TresPointLight :position="[14, -5, -10]" color="#33aaff" :intensity="18" :distance="35" :decay="2" />
+  <TresPointLight :position="[0, 16, 0]" color="#6e86c2" :intensity="24" :distance="50" :decay="1.5" />
+  <TresPointLight :position="[-14, -7, 12]" color="#7d6aa8" :intensity="14" :distance="40" :decay="2" />
+  <TresPointLight :position="[14, -5, -10]" color="#5393bd" :intensity="12" :distance="35" :decay="2" />
 
   <BatchedEdges :edges="snapshot.edges" />
 
@@ -298,31 +331,36 @@ onRender(() => {
   </TresMesh>
 
   <Html
-    v-for="node in snapshot.nodes
-      .filter(node => nodeLabelOpacity(node) > 0.01)
-      .sort((a, b) => Number(b.selected || b.hovered) - Number(a.selected || a.hovered))
-      .slice(0, 80)"
-    :key="`label-${node.id}`"
-    :position="[node.x, node.y + node.radius + 0.7, node.z]"
+    v-for="item in visibleLabels"
+    :key="`label-${item.node.id}`"
+    :position="[item.node.x, item.node.y + item.node.radius + 0.7, item.node.z]"
     center
     :sprite="true"
     :z-index-range="[5, 0]"
   >
     <div
-      v-if="nodeLabelOpacity(node) > 0.01"
-      class="node-label"
-      :style="{ opacity: nodeLabelOpacity(node) }"
-      @click.stop="selectNode(node.id)"
+      :class="[
+        'node-label',
+        {
+          'is-selected': item.node.selected,
+          'is-hovered': item.node.hovered && !item.node.selected,
+          'is-root': snapshot.focusRootNodeId === item.node.id,
+        },
+      ]"
+      :style="{ opacity: item.opacity }"
+      @click.stop="selectNode(item.node.id)"
       @pointerdown.stop
     >
-      <span>{{ node.title }}</span>
+      <span v-if="item.node.selected" class="node-active-dot" aria-hidden="true" />
+      <span>{{ item.node.title }}</span>
+      <span class="node-level-tag">L{{ item.node.depth }}</span>
       <span
-        v-if="node.selected || node.hovered"
+        v-if="item.node.selected || item.node.hovered"
         class="node-progress-chip"
-        :class="`is-${node.progressStatus}`"
-        :title="`Progress: ${nodeProgressLabel(node)}`"
+        :class="`is-${item.node.progressStatus}`"
+        :title="`Progress: ${item.progressLabel}`"
       >
-        {{ nodeProgressLabel(node) }}
+        {{ item.progressLabel }}
       </span>
     </div>
   </Html>
@@ -334,7 +372,6 @@ onRender(() => {
     center
     :sprite="true"
     :z-index-range="[4, 0]"
-    occlude
   >
     <div class="pin-tag">Pinned</div>
   </Html>
@@ -345,24 +382,49 @@ onRender(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #e8eaf0;
+  color: #e2e8f0;
   font-family: 'Inter', 'Segoe UI Variable', 'Noto Sans JP', 'Segoe UI', sans-serif;
   font-size: clamp(12px, 0.72vw, 15px);
   font-weight: 600;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   pointer-events: auto;
   cursor: pointer;
   user-select: none;
-  text-shadow:
-    0 0 6px rgba(0, 0, 0, 0.95),
-    0 0 14px rgba(0, 0, 0, 0.8);
-  background: rgba(8, 11, 20, 0.78);
-  border: 1px solid rgba(232, 234, 240, 0.14);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(2px);
+  background: rgba(16, 22, 34, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
   padding: 3px 9px;
-  border-radius: 6px;
+  border-radius: 7px;
+  transition:
+    border-color 0.12s,
+    background 0.12s;
+}
+
+.node-label.is-hovered {
+  border-color: rgba(124, 196, 250, 0.55);
+  background: rgba(22, 31, 48, 0.96);
+}
+
+.node-label.is-selected {
+  color: #ffffff;
+  background: #1b263b;
+  border: 1.5px solid var(--app-accent, #7cc4fa);
+  box-shadow: 0 0 0 2px rgba(124, 196, 250, 0.2), 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+
+.node-active-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--app-accent, #7cc4fa);
+}
+
+.node-level-tag {
+  font-size: 10px;
+  font-weight: 600;
+  color: #94a3b8;
+  opacity: 0.85;
 }
 
 .node-progress-chip {

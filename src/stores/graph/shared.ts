@@ -62,6 +62,7 @@ export interface GraphSessionState {
   navigationForward: Ref<NavigationFrame[]>
   navigationCamera: Ref<CameraState>
   visibleChildLimit: Ref<number>
+  levelHorizon: Ref<number | 'all'>
   cameraRestoreVersion: Ref<number>
   cameraFrameVersion: Ref<number>
   selectedNodeId: Ref<string | null>
@@ -89,6 +90,7 @@ export function createGraphSessionState(): GraphSessionState {
     navigationForward: ref<NavigationFrame[]>([]),
     navigationCamera: ref<CameraState>({ position: [0, 8, 28], target: [0, 0, 0] }),
     visibleChildLimit: ref(24),
+    levelHorizon: ref<number | 'all'>(1),
     cameraRestoreVersion: ref(0),
     cameraFrameVersion: ref(0),
     selectedNodeId: ref<string | null>(null),

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/concept-domain", "crates/concept-pack", "crates/concept-application", "crates/concept-storage", "src-tauri"]
-default-members = ["crates/concept-domain", "crates/concept-pack", "crates/concept-application", "crates/concept-storage"]
+members = ["crates/concept-domain", "crates/concept-pack", "crates/concept-application", "crates/concept-storage", "crates/concept-workspace", "crates/concept-mcp", "src-tauri"]
+default-members = ["crates/concept-domain", "crates/concept-pack", "crates/concept-application", "crates/concept-storage", "crates/concept-workspace", "crates/concept-mcp"]
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

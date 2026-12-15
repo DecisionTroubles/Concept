@@ -1,36 +1,28 @@
 import * as THREE from 'three'
 import type { PositionedNode } from '@/composables/useForceLayout'
+import { extractGroupTags } from '@/core/effect/schemas'
 
 export interface VisualProjectionInput {
   nodes: PositionedNode[]
   activeNodeId: string | null
   hoveredNodeId: string | null
   pinnedNodeIds: string[]
+  activePerspectiveIds?: string[]
   themeVars: Record<string, string>
 }
 
-const PRIORITY_LABEL_TOKENS = ['logic', 'core', 'root', 'hub', 'center', 'central']
-
 function nodeRadius(node: PositionedNode): number {
-  return Math.min(1.4, Math.max(0.55, 0.65 + (node.weight ?? 1) * 0.2))
-}
-
-function groupsFromTags(tags: string[]): string[] {
-  const out: string[] = []
-  for (const tag of tags) {
-    const lower = tag.toLowerCase()
-    if (lower.startsWith('group:')) out.push(tag.slice(6))
-    else if (lower.startsWith('cluster:')) out.push(tag.slice(8))
-  }
-  return Array.from(new Set(out))
+  const depthScale = node.depth === 0 ? 0.16 : 0
+  const childBoost = Math.min(0.24, (node.child_ids?.length ?? 0) * 0.04)
+  return Math.min(1.5, Math.max(0.55, 0.65 + (node.weight ?? 1) * 0.18 + depthScale + childBoost))
 }
 
 function isPriorityLabelNode(node: PositionedNode, pinned: boolean): boolean {
   if (pinned) return true
+  if (node.depth === 0) return true
+  if ((node.child_ids?.length ?? 0) >= 2) return true
   if ((node.weight ?? 1) >= 1.35) return true
-  if (node.connections.length >= 4) return true
-  const title = node.title.toLowerCase()
-  return PRIORITY_LABEL_TOKENS.some(token => title.includes(token))
+  return node.connections.length >= 3
 }
 
 export function projectVisualState(input: VisualProjectionInput) {
@@ -59,7 +51,7 @@ export function projectVisualState(input: VisualProjectionInput) {
   )
   const pinnedSet = new Set(input.pinnedNodeIds)
   const hoveredGroups = new Set(
-    groupsFromTags((input.hoveredNodeId ? nodeMap.get(input.hoveredNodeId) : activeNode)?.tags ?? [])
+    extractGroupTags((input.hoveredNodeId ? nodeMap.get(input.hoveredNodeId) : activeNode)?.tags ?? [])
   )
 
   return input.nodes.map(node => {
@@ -67,8 +59,18 @@ export function projectVisualState(input: VisualProjectionInput) {
     const selected = input.activeNodeId === node.id
     const hovered = input.hoveredNodeId === node.id
     const neighbor = neighborIds.has(node.id)
-    const groupIds = groupsFromTags(node.tags)
+    const groupIds = extractGroupTags(node.tags)
     const inFocusedGroup = hoveredGroups.size === 0 || groupIds.some(groupId => hoveredGroups.has(groupId))
+    const activePerspectiveSet = input.activePerspectiveIds?.length ? new Set(input.activePerspectiveIds) : null
+    const participatesInPerspective =
+      !activePerspectiveSet ||
+      selected ||
+      neighbor ||
+      node.connections.some(
+        conn =>
+          conn.connection_layer_ids.length === 0 ||
+          conn.connection_layer_ids.some(pid => activePerspectiveSet.has(pid))
+      )
     const baseColor = typeColors[node.node_type] ?? '#6aa8ff'
     const baseEmissive = emissiveByType[node.node_type] ?? '#2b5ec9'
 
@@ -95,9 +97,9 @@ export function projectVisualState(input: VisualProjectionInput) {
       color = '#3dd68c'
       emissive = '#1a6644'
       emissiveIntensity = 0.8
-    } else if (!inFocusedGroup) {
-      color = new THREE.Color(baseColor).multiplyScalar(0.8).getStyle()
-      emissiveIntensity = 0.68
+    } else if (!inFocusedGroup || !participatesInPerspective) {
+      color = new THREE.Color(baseColor).multiplyScalar(0.55).getStyle()
+      emissiveIntensity = 0.45
     }
 
     return {

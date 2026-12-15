@@ -52,16 +52,49 @@ export function projectHud(
       return { dots: [], center: null, neighborOrder: [], activeIndex: 0 }
     }
 
-    const center = toScreenPosition(root, camera, viewport)
-    const neighbors = snapshot.nodes
-      .filter(node => node.id !== root.id && isChildOf(node, root.id))
+    const active = snapshot.nodes.find(node => node.id === snapshot.activeNodeId) ?? root
+    const nodeMap = new Map(snapshot.nodes.map(node => [node.id, node]))
+    const center = toScreenPosition(active, camera, viewport)
+    const seen = new Set<string>([active.id])
+    const candidates: Array<{ id: string; title: string; edgeType: string }> = []
+
+    if (active.id === root.id) {
+      for (const node of snapshot.nodes) {
+        if (node.id !== root.id && isChildOf(node, root.id) && !seen.has(node.id)) {
+          seen.add(node.id)
+          candidates.push({ id: node.id, title: node.title, edgeType: relationEdgeType(snapshot, root.id, node.id) })
+        }
+      }
+    } else {
+      // When positioned on a child node, include visible connections, children, and the level root so you can step anywhere or back.
+      for (const conn of active.connections) {
+        if (!isConnectionVisible(snapshot, conn.connection_layer_ids)) continue
+        const target = nodeMap.get(conn.target_id)
+        if (!target || seen.has(target.id)) continue
+        seen.add(target.id)
+        candidates.push({ id: target.id, title: target.title, edgeType: conn.edge_type })
+      }
+      for (const node of snapshot.nodes) {
+        if (!seen.has(node.id) && isChildOf(node, active.id)) {
+          seen.add(node.id)
+          candidates.push({ id: node.id, title: node.title, edgeType: 'Context' })
+        }
+      }
+      if (!seen.has(root.id)) {
+        seen.add(root.id)
+        candidates.push({ id: root.id, title: `↑ ${root.title}`, edgeType: 'Context' })
+      }
+    }
+
+    const neighbors = candidates
       .slice(0, 9)
-      .map(node => {
+      .map(item => {
+        const node = nodeMap.get(item.id)!
         const screen = toScreenPosition(node, camera, viewport)
         return {
-          id: node.id,
-          title: node.title,
-          edgeType: relationEdgeType(snapshot, root.id, node.id),
+          id: item.id,
+          title: item.title,
+          edgeType: item.edgeType,
           angle: Math.atan2(screen.y - center.y, screen.x - center.x),
           screenX: screen.x,
           screenY: screen.y,
@@ -116,53 +149,61 @@ export function projectHud(
   const nodeMap = new Map(snapshot.nodes.map(node => [node.id, node]))
   const center = toScreenPosition(selected, camera, viewport)
   const seen = new Set<string>()
-  const validConns = selected.connections.filter(conn => {
-    if (!isConnectionVisible(snapshot, conn.connection_layer_ids)) return false
-    if (!nodeMap.has(conn.target_id) || seen.has(conn.target_id)) return false
-    seen.add(conn.target_id)
-    return true
-  })
-  const provisional = validConns
+  const targets: Array<{ id: string; title: string; edgeType: string }> = []
+
+  for (const conn of selected.connections) {
+    if (!isConnectionVisible(snapshot, conn.connection_layer_ids)) continue
+    const target = nodeMap.get(conn.target_id)
+    if (!target || seen.has(target.id)) continue
+    seen.add(target.id)
+    targets.push({ id: target.id, title: target.title, edgeType: conn.edge_type })
+  }
+
+  // Include visible child nodes in world mode so 1-9 quick navigation works on level nodes too.
+  for (const candidate of snapshot.nodes) {
+    if (candidate.id === selected.id || seen.has(candidate.id)) continue
+    if (!isChildOf(candidate, selected.id)) continue
+    seen.add(candidate.id)
+    targets.push({ id: candidate.id, title: candidate.title, edgeType: 'Context' })
+  }
+
+  const provisional = targets
     .slice(0, 9)
-    .map((conn, index) => {
-      const node = nodeMap.get(conn.target_id)!
+    .map((item, index) => {
+      const node = nodeMap.get(item.id)!
       const screen = toScreenPosition(node, camera, viewport)
       return {
-        conn,
+        item,
         index,
-        title: node.title,
+        title: item.title,
         angle: Math.atan2(screen.y - center.y, screen.x - center.x),
       }
     })
     .sort((a, b) => a.angle - b.angle)
 
-  const dots = provisional.map((item, idx) => {
+  const dots = provisional.map((entry, idx) => {
     let ring = COMPASS_RING_R
     if (idx > 0) {
       const previous = provisional[idx - 1]
       if (previous) {
-        const gap = Math.abs(item.angle - previous.angle)
+        const gap = Math.abs(entry.angle - previous.angle)
         if (gap < 0.23) ring += 16 + (0.23 - gap) * 55
       }
     }
     return {
-      id: item.conn.target_id,
-      title: item.title,
-      screenX: center.x + Math.cos(item.angle) * ring,
-      screenY: center.y + Math.sin(item.angle) * ring,
-      edgeType: item.conn.edge_type,
+      id: entry.item.id,
+      title: entry.title,
+      screenX: center.x + Math.cos(entry.angle) * ring,
+      screenY: center.y + Math.sin(entry.angle) * ring,
+      edgeType: entry.item.edgeType,
       index: idx + 1,
     }
   })
 
-  const activeIndex = Math.max(
-    0,
-    validConns.findIndex(conn => conn.target_id === snapshot.activeNodeId)
-  )
   return {
     dots,
     center,
-    neighborOrder: provisional.map(item => item.conn.target_id),
-    activeIndex,
+    neighborOrder: provisional.map(entry => entry.item.id),
+    activeIndex: 0,
   }
 }

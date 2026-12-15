@@ -77,10 +77,23 @@ export function useSceneInputRouter(options: SceneInputRouterOptions) {
       else graphStore.goNavigationForward()
       return
     }
+    if ((event.key === 'Backspace' || (event.altKey && event.key === 'ArrowUp')) && !isInteractiveTarget) {
+      event.preventDefault()
+      options.controller.goUpLevel()
+      return
+    }
     if (event.ctrlKey || event.metaKey) return
     const isSpaceFocusKey = event.key === ' '
 
-    if (isInteractiveTarget && editorMode.mode.value !== 'fly') return
+    // Allow Enter/Space to activate focused buttons, but don't let button focus block scene number/layer shortcuts.
+    if (isInteractiveTarget && (event.key === 'Enter' || isSpaceFocusKey) && editorMode.mode.value !== 'fly') return
+    if (
+      isInteractiveTarget &&
+      editorMode.mode.value !== 'fly' &&
+      !/^[0-9]$/.test(event.key) &&
+      event.key !== 'Backspace'
+    )
+      return
 
     if (graphStore.activeBuffer !== 'none') return
     if (event.altKey && /^Digit[1-9]$/.test(event.code)) {
@@ -225,12 +238,22 @@ export function useSceneInputRouter(options: SceneInputRouterOptions) {
     }
 
     if (graphStore.selectedNodeId && !graphStore.centeredNodePanel) {
+      if (event.key === '0') {
+        event.preventDefault()
+        options.controller.goUpLevel()
+        return
+      }
       const num = parseInt(event.key, 10)
       if (num >= 1 && num <= 9) {
         event.preventDefault()
         options.controller.jumpToNeighbor(num)
         return
       }
+    }
+    if (event.key === 'Backspace' && !graphStore.centeredNodePanel) {
+      event.preventDefault()
+      options.controller.goUpLevel()
+      return
     }
 
     if (key === settings.keys.jumpBack) {

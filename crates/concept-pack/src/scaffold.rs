@@ -37,11 +37,14 @@ pub fn create(
     let pack:DomainPackV2=serde_json::from_value(json!({
         "version":"3","world":{"id":id,"name":name,"layout":{"mode":"solar"},"metadata":{"description":description.unwrap_or(""),"root_notes":if starter{json!(["welcome","author","explore"])}else{json!(["welcome"])}}},
         "note_types":[{"id":"concept-basic","name":"Note","fields":[],"schema_json":{"version":1,"fields":[]},"layout_json":{"version":1,"pages":[]},"metadata":{},"is_default":true}],
-        "layers":[{"id":"main","name":"Main","display_order":0}],"connection_layers":[{"id":"links","name":"Connections","display_order":0,"metadata":{"edge_style":{"shape":"arc","arc_height":1.05,"color":"#5DE8F5"}}},{"id":"paths","name":"Learning paths","display_order":1,"metadata":{"edge_style":{"shape":"arc","arc_height":1.9,"color":"#E879F9","dash_size":0.52,"gap_size":0.18}}}],
+        "layers":[{"id":"main","name":"Main","display_order":0}],"connection_layers":[
+            {"id":"links","name":"Concept Connections","display_order":0,"metadata":{"description":"How ideas reinforce or clarify each other across levels.","layout_mode":"cluster","edge_style":{"shape":"arc","arc_height":1.05,"color":"#5DE8F5"}}},
+            {"id":"paths","name":"Learning Paths","display_order":1,"metadata":{"description":"Recommended progression from foundations into authoring.","layout_mode":"flow","edge_style":{"shape":"arc","arc_height":1.9,"color":"#E879F9","dash_size":0.52,"gap_size":0.18}}}
+        ],
         "relation_kinds":[{"id":"related","label":"Related","directed":false}],"nodes":nodes,"edges":if starter{json!([
-            {"id":"topics-relations","source_id":"topics","target_id":"relations","edge_type":"Semantic","relation_id":"related","connection_layer_membership":["links"]},
-            {"id":"pages-source","source_id":"pages","target_id":"source","edge_type":"Semantic","relation_id":"related","connection_layer_membership":["links"]},
-            {"id":"explore-author","source_id":"welcome","target_id":"author","edge_type":"Semantic","relation_id":"related","connection_layer_membership":["paths"]}
+            {"id":"topics-relations","source_id":"topics","target_id":"relations","edge_type":"Semantic","relation_id":"related","connection_layer_membership":["links"],"metadata":{"rationale":"Topics organize containment levels, while relations explain cross-cutting meaning."}},
+            {"id":"pages-source","source_id":"pages","target_id":"source","edge_type":"Semantic","relation_id":"related","connection_layer_membership":["links"],"metadata":{"rationale":"Authored pages compile cleanly to and from Markdown/TOML source files."}},
+            {"id":"explore-author","source_id":"welcome","target_id":"author","edge_type":"Semantic","relation_id":"related","connection_layer_membership":["paths"],"metadata":{"rationale":"Once you grasp the space, author new notes and connect them from any perspective."}}
         ])}else{json!([])},
         "subsets":if starter{json!([
             {"id":"welcome-system","anchor_note_id":"welcome","members":["topics","relations"]},

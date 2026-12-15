@@ -105,6 +105,17 @@ export function createGraphFocusActions({ state, session, settings, setConnectio
     session.navigationBack.value.push(frame())
     session.navigationForward.value = []
     session.focusState.value = createWorldFocusState()
+    if (session.selectedNodeId.value) {
+      let cursor = state.nodes.value.find(n => n.id === session.selectedNodeId.value) ?? null
+      const seen = new Set<string>()
+      while (cursor && !seen.has(cursor.id)) {
+        seen.add(cursor.id)
+        const pid = parentIds(cursor).find(id => state.nodes.value.some(n => n.id === id))
+        if (!pid) break
+        cursor = state.nodes.value.find(n => n.id === pid) ?? null
+      }
+      if (cursor) session.selectedNodeId.value = cursor.id
+    }
     session.focusViewVersion.value++
   }
   return {

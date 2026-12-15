@@ -50,8 +50,27 @@ export function useSceneController(options: SceneControllerOptions) {
         return
       }
     }
-    const position = new THREE.Vector3(node.x + 8, node.y + 6, node.z + 12)
-    options.cameraController.requestFocus({ target, position })
+    // Preserve current camera viewing angle and reasonable distance instead of snapping to a fixed offset.
+    const camPos = graphStore.navigationCamera.position
+    const camTarget = graphStore.navigationCamera.target
+    const offset = new THREE.Vector3(
+      camPos[0] - camTarget[0],
+      camPos[1] - camTarget[1],
+      camPos[2] - camTarget[2]
+    )
+    if (offset.lengthSq() < 4) offset.set(6, 5, 10)
+    else if (offset.length() > 26) offset.setLength(18)
+    options.cameraController.requestFocus({ target, position: target.clone().add(offset) })
+  }
+
+  function stepToVisibleNode(id: string) {
+    if (graphStore.focusViewActive && options.snapshot.value.nodes.some(n => n.id === id)) {
+      graphStore.selectFocusNode(id)
+    } else {
+      graphStore.selectNode(id)
+    }
+    hudState.setActiveNode(id)
+    requestNodeFocus(id)
   }
 
   async function clickNode(nodeId: string) {
@@ -254,22 +273,58 @@ export function useSceneController(options: SceneControllerOptions) {
     hudState.setActiveNode(nodeId)
   }
 
+  function blurUiButton() {
+    if (document.activeElement instanceof HTMLButtonElement) {
+      document.activeElement.blur()
+    }
+  }
+
   function cycleNeighbor(next: boolean) {
+    blurUiButton()
     const id = hudState.cycleNeighbor(next)
     if (!id) return
-    graphStore.focusNote(id)
+    stepToVisibleNode(id)
   }
 
   function jumpToNeighbor(index1Based: number) {
+    blurUiButton()
     const id = hudState.jumpToNeighbor(index1Based)
     if (!id) return
-    graphStore.focusNote(id)
+    if (id === graphStore.selectedNodeId) {
+      goUpLevel()
+      return
+    }
+    stepToVisibleNode(id)
+  }
+
+  function goUpLevel() {
+    blurUiButton()
+    if (graphStore.focusViewActive) {
+      if (graphStore.selectedNodeId && graphStore.selectedNodeId !== graphStore.focusRootNodeId && graphStore.focusRootNodeId) {
+        stepToVisibleNode(graphStore.focusRootNodeId)
+        return
+      }
+      graphStore.closeFocusView()
+      return
+    }
+    const current = graphStore.selectedNode
+    const parentId = current?.parent_node_ids[0] ?? null
+    if (parentId) {
+      graphStore.focusNote(parentId)
+      return
+    }
+    graphStore.goWorldOverview()
   }
 
   function jumpBack() {
+    blurUiButton()
+    if (graphStore.navigationBack.length) {
+      graphStore.goNavigationBack()
+      return
+    }
     const id = editorMode.jumpBack()
-    if (!id) return
-    graphStore.focusNote(id)
+    if (id) stepToVisibleNode(id)
+    else goUpLevel()
   }
 
   function openCenteredDetail() {
@@ -373,6 +428,7 @@ export function useSceneController(options: SceneControllerOptions) {
     nudgeSelected,
     spreadSelected,
     expandNeighborSpacing,
+    goUpLevel,
     handleEscape,
     requestNodeFocus,
   }

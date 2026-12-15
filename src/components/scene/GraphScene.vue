@@ -10,6 +10,7 @@ import { useSceneController } from '@/scene/controller/useSceneController'
 import { useSceneInputRouter } from '@/scene/controller/useSceneInputRouter'
 import { useSceneHudState } from '@/scene/controller/useSceneHudState'
 import { graphTrace } from '@/stores/graph/debug'
+import { decodeWorldConfig, extractGroupTags } from '@/core/effect/schemas'
 
 const graphStore = useGraphStore()
 const organization = useOrganizationControls()
@@ -19,64 +20,30 @@ const hudState = useSceneHudState()
 
 const hoveredNodeId = ref<string | null>(null)
 
-type JsonObject = Record<string, unknown>
-
-function parseJsonObject(raw: string | null | undefined): JsonObject {
-  if (!raw) return {}
-  try {
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? (parsed as JsonObject) : {}
-  } catch {
-    return {}
-  }
-}
-
-function groupsFromTags(tags: string[]): string[] {
-  const out: string[] = []
-  for (const tag of tags) {
-    const lower = tag.toLowerCase()
-    if (lower.startsWith('group:')) out.push(tag.slice(6))
-    else if (lower.startsWith('cluster:')) out.push(tag.slice(8))
-  }
-  return Array.from(new Set(out))
-}
-
-function numOr(obj: JsonObject, key: string, fallback: number): number {
-  const value = obj[key]
-  return typeof value === 'number' ? value : fallback
-}
-
-const worldRoot = computed(() => parseJsonObject(graphStore.worldConfig?.config_json))
-const worldLayout = computed<JsonObject>(() => {
-  const layout = worldRoot.value.layout
-  return layout && typeof layout === 'object' && !Array.isArray(layout) ? (layout as JsonObject) : {}
-})
-const worldMetadata = computed<JsonObject>(() => {
-  const metadata = worldRoot.value.metadata
-  return metadata && typeof metadata === 'object' ? (metadata as JsonObject) : {}
-})
+const worldConfigPayload = computed(() => decodeWorldConfig(graphStore.worldConfig?.config_json))
+const worldLayoutMode = computed(() => worldConfigPayload.value.layout?.mode ?? 'solar')
+const worldMetadata = computed(() => worldConfigPayload.value.metadata ?? {})
 
 const focusViewConfig = computed(() => {
-  const raw = worldMetadata.value.focus_view
-  const obj = raw && typeof raw === 'object' ? (raw as JsonObject) : {}
+  const focusView = worldMetadata.value.focus_view
   return {
-    rings: Math.max(1, Math.min(3, Math.round(numOr(obj, 'rings', 3)))),
-    ringRadius: Math.max(4, numOr(obj, 'ring_radius', 7.5)),
+    rings: Math.max(1, Math.min(3, Math.round(focusView?.rings ?? 3))),
+    ringRadius: Math.max(4, focusView?.ring_radius ?? 7.5),
     maxNeighbors: graphStore.visibleChildLimit,
-    rootNoteIds: Array.isArray(worldMetadata.value.root_notes)
-      ? worldMetadata.value.root_notes.flatMap(id => {
-          if (typeof id !== 'string') return []
-          const node = graphStore.nodes.find(node => node.id === id || parseJsonObject(node.metadata).source_id === id)
-          return node ? [node.id] : []
-        })
-      : [],
+    depthHorizon: graphStore.levelHorizon,
+    rootNoteIds: (worldMetadata.value.root_notes ?? []).flatMap(id => {
+      const node = graphStore.nodes.find(
+        node => node.id === id || node.id.endsWith(`:note:${id}`)
+      )
+      return node ? [node.id] : []
+    }),
   }
 })
 
 const layoutClusterOptions = computed(() => {
   const membershipsByNodeId: Record<string, string[]> = {}
   for (const node of graphStore.nodes) {
-    const groups = groupsFromTags(node.tags)
+    const groups = extractGroupTags(node.tags)
     if (groups.length) membershipsByNodeId[node.id] = groups
   }
   if (Object.keys(membershipsByNodeId).length === 0) return undefined
@@ -85,7 +52,7 @@ const layoutClusterOptions = computed(() => {
       membershipsByNodeId,
       groupCohesionById: {},
       groupIntraSpacingById: {},
-      interGroupSpacing: numOr(worldMetadata.value, 'inter_group_spacing', 24),
+      interGroupSpacing: worldMetadata.value.inter_group_spacing ?? 24,
     },
   }
 })
@@ -94,7 +61,8 @@ const { positionedNodes } = useForceLayout(
   computed(() => graphStore.nodes),
   computed(() => ({
     ...layoutClusterOptions.value,
-    mode: worldLayout.value.mode === 'force' ? ('force' as const) : ('solar' as const),
+    activePerspectiveIds: [...graphStore.activeConnectionLayerIds],
+    mode: worldLayoutMode.value,
   })),
   undefined
 )

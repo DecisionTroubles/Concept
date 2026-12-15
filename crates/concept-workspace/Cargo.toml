@@ -1,0 +1,13 @@
+[package]
+name = "concept-workspace"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+concept-domain = { path = "../concept-domain" }
+concept-storage = { path = "../concept-storage" }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid = { version = "1", features = ["v4"] }

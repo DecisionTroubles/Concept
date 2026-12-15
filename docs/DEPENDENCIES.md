@@ -23,7 +23,7 @@ pnpm check:dependencies
 
 The script reads public manifests/lockfiles and installed package manifests; it does not read credentials or environment files. It queries all locked npm and crates.io versions against the [OSV API](https://google.github.io/osv.dev/), fails on known MAL records, checks Cargo source/checksum metadata, verifies all installed direct npm versions against public registry integrity, and inventories active lifecycle scripts without executing them. Network failures make the review incomplete and return failure.
 
-The machine-readable result is reports/dependency-review.json. A result is tied to its timestamp and lockfiles. Re-run it after changing dependencies and before release. The current scan found zero known malicious matches across 1,095 locked versions, 53 verified direct npm packages, and 69 general advisory matches. The two active lifecycle scripts are esbuild and vue-demi.
+The machine-readable result is reports/dependency-review.json. A result is tied to its timestamp and lockfiles. Re-run it after changing dependencies and before release. The current scan found zero known malicious matches across 1,095 locked versions, 54 verified direct npm packages (including `effect@4.2.1`), and 104 general advisory matches. The two active lifecycle scripts are esbuild and vue-demi.
 
 ## Limits and updates
 

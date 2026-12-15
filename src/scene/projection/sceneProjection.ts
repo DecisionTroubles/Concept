@@ -47,11 +47,16 @@ export function useSceneProjection(input: SceneProjectionInput) {
   return computed<SceneSnapshot>(() => {
     const activeNodeId =
       input.focusState.value.mode === 'solar' ? input.focusState.value.cursorNodeId : input.selectedNodeId.value
+    const isFilteredPerspective =
+      input.hasConnectionLayers.value &&
+      input.activeConnectionLayerIds.value.length > 0 &&
+      input.activeConnectionLayerIds.value.length < input.connectionLayers.value.length
     const visuals = projectVisualState({
       nodes: visibleNodes.value,
       activeNodeId,
       hoveredNodeId: input.hoveredNodeId.value,
       pinnedNodeIds: input.pinnedNodeIds.value,
+      activePerspectiveIds: isFilteredPerspective ? input.activeConnectionLayerIds.value : undefined,
       themeVars: input.themeVars.value,
     })
     const nodes = visuals.map(visual => ({

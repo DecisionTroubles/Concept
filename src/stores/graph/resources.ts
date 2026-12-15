@@ -1,7 +1,11 @@
-import type { CreateNodeInput, NoteTypeInput } from '@/bindings'
+import { Option, Schema } from 'effect'
+import type { ConnectNotesInput, CreateNodeInput, NoteTypeInput, PerspectiveInput, SubsetInput } from '@/bindings'
 import type { GraphResourceState, GraphSessionState, GraphStatusState } from '@/stores/graph/shared'
 import { useTauRPC } from '@/composables/useTauRPC'
+import { formatFailure, runRpc } from '@/core/effect/rpc'
 import type { ReturnTypeUseSettings } from '@/stores/graph/types'
+
+const StringArrayJsonSchema = Schema.fromJsonString(Schema.Array(Schema.String))
 
 const CONNECTION_LAYER_SELECTION_KEY = 'concept:connection-layer-selection'
 
@@ -220,13 +224,78 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
     connectionLayerId: string | null = null
   ) {
     try {
-      const created = await useTauRPC().create_edge(sourceId, targetId, edgeType, connectionLayerId)
+      const created = await runRpc('create_edge', () =>
+        useTauRPC().create_edge(sourceId, targetId, edgeType, connectionLayerId)
+      )
       if (state.activeLayerId.value) {
-        state.nodes.value = await useTauRPC().get_nodes('*')
+        state.nodes.value = await runRpc('get_nodes', () => useTauRPC().get_nodes('*'))
       }
       return created
     } catch (e) {
-      status.error.value = String(e)
+      status.error.value = formatFailure(e)
+      throw e
+    }
+  }
+
+  async function connectNotes(input: ConnectNotesInput) {
+    try {
+      const created = await runRpc('connect_notes', () => useTauRPC().connect_notes(input))
+      if (state.activeLayerId.value) {
+        state.nodes.value = await runRpc('get_nodes', () => useTauRPC().get_nodes('*'))
+      }
+      return created
+    } catch (e) {
+      status.error.value = formatFailure(e)
+      throw e
+    }
+  }
+
+  async function deleteEdge(edgeId: string) {
+    try {
+      await runRpc('delete_edge', () => useTauRPC().delete_edge(edgeId))
+      if (state.activeLayerId.value) {
+        state.nodes.value = await runRpc('get_nodes', () => useTauRPC().get_nodes('*'))
+      }
+    } catch (e) {
+      status.error.value = formatFailure(e)
+      throw e
+    }
+  }
+
+  async function upsertPerspective(input: PerspectiveInput) {
+    try {
+      const saved = await runRpc('upsert_perspective', () => useTauRPC().upsert_perspective(input))
+      await loadConnectionLayers()
+      if (!state.activeConnectionLayerIds.value.includes(saved.id)) {
+        setConnectionLayerSelection([...state.activeConnectionLayerIds.value, saved.id])
+      }
+      return saved
+    } catch (e) {
+      status.error.value = formatFailure(e)
+      throw e
+    }
+  }
+
+  async function deleteNode(nodeId: string) {
+    try {
+      await runRpc('delete_node', () => useTauRPC().delete_node(nodeId))
+      if (state.activeLayerId.value) {
+        state.nodes.value = await runRpc('get_nodes', () => useTauRPC().get_nodes('*'))
+      }
+    } catch (e) {
+      status.error.value = formatFailure(e)
+      throw e
+    }
+  }
+
+  async function setSubset(input: SubsetInput) {
+    try {
+      await runRpc('set_subset', () => useTauRPC().set_subset(input))
+      if (state.activeLayerId.value) {
+        state.nodes.value = await runRpc('get_nodes', () => useTauRPC().get_nodes('*'))
+      }
+    } catch (e) {
+      status.error.value = formatFailure(e)
       throw e
     }
   }
@@ -277,49 +346,31 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
     }
   }
 
-  async function updateNodeContent(
-    nodeId: string,
-    title: string,
-    noteFields: Record<string, string>,
-    contentData: string | null,
-    tags: string[]
-  ) {
-    try {
-      const updated = await useTauRPC().update_node_content(nodeId, title, noteFields, contentData, tags)
-      const idx = state.nodes.value.findIndex(n => n.id === nodeId)
-      if (idx !== -1) state.nodes.value[idx] = updated
-      return updated
-    } catch (e) {
-      status.error.value = String(e)
-      throw e
-    }
-  }
-
   async function setNodeProgressStatus(nodeId: string, statusValue: string) {
     try {
-      const updated = await useTauRPC().set_node_progress_status(nodeId, statusValue)
-      const idx = state.nodes.value.findIndex(n => n.id === nodeId)
-      if (idx !== -1) state.nodes.value[idx] = updated
-      await loadNodeProgress()
-      await loadReviewEvents()
-    } catch (e) {
-      status.error.value = String(e)
-    }
-  }
-
-  async function reviewNode(nodeId: string, grade: string, schedulerKey: string | null = null) {
-    try {
-      const updated = await useTauRPC().review_node(
-        nodeId,
-        grade,
-        schedulerKey ?? settings.learning.defaultSchedulerKey
+      const updated = await runRpc('set_node_progress_status', () =>
+        useTauRPC().set_node_progress_status(nodeId, statusValue)
       )
       const idx = state.nodes.value.findIndex(n => n.id === nodeId)
       if (idx !== -1) state.nodes.value[idx] = updated
       await loadNodeProgress()
       await loadReviewEvents()
     } catch (e) {
-      status.error.value = String(e)
+      status.error.value = formatFailure(e)
+    }
+  }
+
+  async function reviewNode(nodeId: string, grade: string, schedulerKey: string | null = null) {
+    try {
+      const updated = await runRpc('review_node', () =>
+        useTauRPC().review_node(nodeId, grade, schedulerKey ?? settings.learning.defaultSchedulerKey)
+      )
+      const idx = state.nodes.value.findIndex(n => n.id === nodeId)
+      if (idx !== -1) state.nodes.value[idx] = updated
+      await loadNodeProgress()
+      await loadReviewEvents()
+    } catch (e) {
+      status.error.value = formatFailure(e)
     }
   }
 
@@ -327,9 +378,8 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
     try {
       const raw = localStorage.getItem(`${CONNECTION_LAYER_SELECTION_KEY}:${state.worldConfig.value?.id ?? 'default'}`)
       if (!raw) return null
-      const parsed = JSON.parse(raw)
-      if (!Array.isArray(parsed)) return null
-      return parsed.filter((x): x is string => typeof x === 'string')
+      const parsed = Option.getOrUndefined(Schema.decodeUnknownOption(StringArrayJsonSchema)(raw))
+      return parsed ? [...parsed] : null
     } catch {
       return null
     }
@@ -366,11 +416,15 @@ export function createGraphResourceActions(options: GraphResourceActionsOptions)
     createLayer,
     createConnectionLayer,
     createEdge,
+    connectNotes,
+    deleteEdge,
+    upsertPerspective,
+    deleteNode,
+    setSubset,
     setNodeNoteType,
     createNoteType,
     updateNoteType,
     duplicateNoteType,
-    updateNodeContent,
     setNodeProgressStatus,
     reviewNode,
   }

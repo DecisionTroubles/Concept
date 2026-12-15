@@ -1,15 +1,27 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ArrowLeft, ArrowRight, ArrowUp, Orbit, BookOpen, Pencil, History, Scan } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ArrowUp, Orbit, BookOpen, Pencil, History, Scan, Layers } from 'lucide-vue-next'
 import { useGraphStore } from '@/stores/graph'
 import { isChildOf } from '@/app/navigation/history'
 import { useSurfaces } from '@/app/shell/surfaces'
+
 const graph = useGraphStore()
 const surfaces = useSurfaces()
-const root = computed(() => graph.nodes.find(node => node.id === graph.focusRootNodeId))
+const root = computed(() => graph.nodes.find(node => node.id === graph.focusRootNodeId) ?? null)
 const selected = computed(() => graph.selectedNode)
+const levelPath = computed(() => graph.hierarchy.levelPath(root.value?.id ?? selected.value?.id ?? null))
 const childCount = computed(() =>
   root.value ? graph.nodes.filter(node => isChildOf(node, root.value!.id)).length : graph.nodes.length
+)
+
+function cycleHorizon() {
+  if (graph.levelHorizon === 1) graph.levelHorizon = 2
+  else if (graph.levelHorizon === 2) graph.levelHorizon = 'all'
+  else graph.levelHorizon = 1
+}
+
+const horizonLabel = computed(() =>
+  graph.levelHorizon === 'all' ? 'All levels' : `${graph.levelHorizon} ${graph.levelHorizon === 1 ? 'level' : 'levels'}`
 )
 </script>
 
@@ -19,10 +31,18 @@ const childCount = computed(() =>
       <button class="pack-name" @click="graph.openPackLibrary()">
         <Orbit :size="15" />{{ graph.worldConfig?.name || 'Open a pack' }}
       </button>
-      <span v-if="root" class="rail-divider">/</span>
-      <button v-if="root" @click="graph.goWorldOverview()">Overview</button>
-      <span v-if="root" class="rail-divider">/</span>
-      <strong v-if="root">{{ root.title }}</strong>
+      <span class="rail-divider">/</span>
+      <button :class="{ active: !root }" @click="graph.goWorldOverview()">Overview</button>
+      <template v-for="crumb in levelPath" :key="crumb.id">
+        <span class="rail-divider">/</span>
+        <button
+          :class="{ active: root?.id === crumb.id }"
+          @click="graph.focusNote(crumb.id)"
+          :title="`Level ${graph.hierarchy.depthById.get(crumb.id) ?? 0}: ${crumb.title}`"
+        >
+          {{ crumb.title }}
+        </button>
+      </template>
       <button
         v-if="root && childCount > graph.visibleChildLimit"
         @click="graph.visibleChildLimit = Math.min(500, graph.visibleChildLimit + 24)"
@@ -30,6 +50,13 @@ const childCount = computed(() =>
         Show more ({{ Math.min(childCount, graph.visibleChildLimit) }} / {{ childCount }})
       </button>
       <span class="rail-count">{{ childCount }} {{ root ? 'children' : 'notes' }}</span>
+      <button
+        class="horizon-pill"
+        @click="cycleHorizon"
+        title="Toggle how many child levels appear together in the 3D space"
+      >
+        <Layers :size="13" />{{ horizonLabel }}
+      </button>
       <div class="rail-mode"><slot name="mode" /></div>
     </div>
     <div class="rail-actions">
@@ -74,17 +101,18 @@ const childCount = computed(() =>
   z-index: 20;
   max-width: calc(100vw - 32px);
   width: max-content;
-  padding: 12px 16px;
+  padding: 10px 16px;
   border: 1px solid var(--app-overlay-border);
   background: var(--app-overlay-bg);
   border-radius: 12px;
   box-shadow: 0 12px 40px #0008;
+  backdrop-filter: blur(12px);
 }
 .rail-location,
 .rail-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .rail-mode {
@@ -93,18 +121,21 @@ const childCount = computed(() =>
   align-items: center;
 }
 .rail-actions {
-  margin-top: 8px;
+  margin-top: 6px;
 }
-.rail-location strong {
-  max-width: 230px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 500;
+.rail-location button.active {
+  color: var(--app-text-primary);
+  font-weight: 600;
 }
 .rail-count {
   font-size: 11px;
   color: var(--app-text-secondary);
+}
+.horizon-pill {
+  border: 1px solid var(--app-overlay-border);
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
 }
 .rail-divider {
   color: var(--app-text-secondary);
@@ -113,7 +144,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 5px 8px;
   border-radius: 5px;
   color: var(--app-text-secondary);
   font-size: 12px;

@@ -9,6 +9,7 @@ import { useTauRPC } from '@/composables/useTauRPC'
 import { useGraphStore } from '@/stores/graph'
 import type { Node, NodeDocumentInput, NotePage, ContentBlock } from '@/bindings'
 import { useSurfaces } from '@/app/shell/surfaces'
+import { decodeRecoveryDraft } from '@/core/effect/schemas'
 const surfaces = useSurfaces()
 const MarkdownEditor = defineAsyncComponent(() => import('@/shared/ui/MarkdownEditor.vue'))
 const graph = useGraphStore()
@@ -101,24 +102,11 @@ watch(
       }
       original.value = contentFingerprint(next)
       if (saved) {
-        try {
-          const recovery: unknown = JSON.parse(saved)
-          if (
-            recovery &&
-            typeof recovery === 'object' &&
-            'node_id' in recovery &&
-            recovery.node_id === node.id &&
-            'fields' in recovery &&
-            typeof recovery.fields === 'object' &&
-            'title' in recovery &&
-            typeof recovery.title === 'string' &&
-            'pages' in recovery &&
-            Array.isArray(recovery.pages)
-          ) {
-            Object.assign(next, recovery)
-            status.value = 'Recovered your unsaved draft.'
-          }
-        } catch {
+        const recovery = decodeRecoveryDraft(saved, node.id)
+        if (recovery) {
+          Object.assign(next, recovery)
+          status.value = 'Recovered your unsaved draft.'
+        } else {
           status.value = 'The previous recovery draft could not be read.'
         }
       }

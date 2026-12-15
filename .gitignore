@@ -28,3 +28,4 @@ LOCAL_NOTES.md
 target/
 
 .claude/
+reports/ui/

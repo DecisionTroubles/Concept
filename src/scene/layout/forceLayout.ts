@@ -26,6 +26,7 @@ export interface ClusterLayoutOptions {
 
 export interface ForceLayoutOptions {
   mode?: 'solar' | 'force'
+  activePerspectiveIds?: string[]
   cluster?: ClusterLayoutOptions
 }
 
@@ -107,7 +108,7 @@ export function systemPosition(anchor: Vec3, index: number, ringRadius: number):
   const radius = ringRadius * (ring + 1)
   return {
     x: anchor.x + Math.cos(angle) * radius,
-    y: anchor.y + 1 + Math.sin(angle * 2) * 1.5,
+    y: anchor.y - 1.8 - ring * 0.9 + Math.sin(angle * 2) * 0.75,
     z: anchor.z + Math.sin(angle) * radius,
   }
 }
@@ -199,38 +200,57 @@ export async function calculateForceLayout(nodes: Node[], options?: ForceLayoutO
 
   const nodeIdSet = new Set(nodes.map(n => n.id))
   const nodeById = new Map<string, Node>(nodes.map(n => [n.id, n]))
-  const simLinks: { source: string; target: string }[] = []
-  const seenPairs = new Set<string>()
+  const activePerspectiveSet = options?.activePerspectiveIds?.length ? new Set(options.activePerspectiveIds) : null
+  const simLinks: { source: string; target: string; inActivePerspective: boolean; weight: number }[] = []
+  const seenPairs = new Map<string, number>()
   for (const node of nodes) {
     for (const conn of node.connections) {
       if (nodeIdSet.has(conn.target_id)) {
-        // Keep one physical spring per node pair for performance/stability.
-        // Visual layer can still render multiple semantic relations separately.
         const a = node.id < conn.target_id ? node.id : conn.target_id
         const b = node.id < conn.target_id ? conn.target_id : node.id
         const pairKey = `${a}::${b}`
-        if (seenPairs.has(pairKey)) continue
-        seenPairs.add(pairKey)
-        simLinks.push({ source: node.id, target: conn.target_id })
+        const inActive =
+          !activePerspectiveSet ||
+          conn.connection_layer_ids.some(id => activePerspectiveSet.has(id))
+        const existingIndex = seenPairs.get(pairKey)
+        if (existingIndex !== undefined) {
+          const existing = simLinks[existingIndex]!
+          if (inActive) existing.inActivePerspective = true
+          existing.weight = Math.max(existing.weight, conn.weight)
+          continue
+        }
+        seenPairs.set(pairKey, simLinks.length)
+        simLinks.push({
+          source: node.id,
+          target: conn.target_id,
+          inActivePerspective: inActive,
+          weight: conn.weight,
+        })
       }
     }
   }
 
   const intraDistanceByGroup = cluster?.groupIntraSpacingById ?? {}
-  const linkDistance = (link: { source: SimNode | string; target: SimNode | string }) => {
+  const linkDistance = (link: {
+    source: SimNode | string
+    target: SimNode | string
+    inActivePerspective?: boolean
+    weight?: number
+  }) => {
     const sourceId = typeof link.source === 'string' ? link.source : link.source.id
     const targetId = typeof link.target === 'string' ? link.target : link.target.id
     const sourceNode = nodeById.get(sourceId)
     const targetNode = nodeById.get(targetId)
     if (!sourceNode || !targetNode) return 8
+    const perspectiveFactor = link.inActivePerspective === false ? 1.45 : 0.85
     if (sameGroup(sourceNode, targetNode, cluster)) {
       const sourceGroups = getNodeGroups(sourceNode, cluster)
       const targetGroups = getNodeGroups(targetNode, cluster)
       const shared = sourceGroups.find(g => targetGroups.includes(g))
       const base = shared ? intraDistanceByGroup[shared] : undefined
-      return Math.max(4.2, (base ?? 6.2) * 0.92)
+      return Math.max(4.2, (base ?? 6.2) * 0.92 * perspectiveFactor)
     }
-    return Math.max(8.5, interGroupSpacing * 0.58)
+    return Math.max(6.0, interGroupSpacing * 0.55 * perspectiveFactor)
   }
 
   const clusterForce = (alpha: number) => {

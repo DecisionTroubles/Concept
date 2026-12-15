@@ -37,7 +37,7 @@ watch(
       const capacity = 2 ** Math.ceil(Math.log2(Math.max(1, nodes.length)))
       let batch = previous.get(type)
       previous.delete(type)
-      if (!batch || batch.capacity !== capacity) {
+      if (!batch || batch.capacity < nodes.length) {
         if (batch) dispose(batch)
         batch = {
           mesh: new THREE.InstancedMesh(

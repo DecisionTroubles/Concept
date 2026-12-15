@@ -1,64 +1,57 @@
 # Concept
 
-A local knowledge workspace you can explore as nested topic systems. Each pack owns an independent world, notes, organization, typed links, source files, and content history. Copying between packs creates independent notes.
+A local-first 3D knowledge workspace where ideas are organized by **nested levels** and connected through **perspectives** — with a shared Rust core and a local **MCP server** for AI editing.
 
-## Stack and boundaries
+## What Makes It Different
 
-Vue 3, TypeScript, Pinia, Three/Tres, Tauri 2, Rust, and SQLite remain the stack. The root Cargo workspace contains:
+* **Levels:** Organize notes into nested parent/child hierarchies (`L0 -> L1 -> L2...`) without duplicating content across systems.
+* **Perspectives:** Connect notes through named lenses (e.g. *Concept Connections*, *Causal & Progression*) with typed directionality, layout influence, and rationales explaining why links matter.
+* **AI-Ready (MCP):** `concept-mcp` exposes the workspace over stdio JSON-RPC so AI tools can inspect level trees, edit notes, organize levels, connect perspectives, and roll back revisions safely.
+* **Local Packs:** Each pack owns its SQLite state, revision history, and optional `pack.toml` + Markdown source files.
 
-- concept-domain: portable models, IDs, page/block unions, containment and reference validation.
-- concept-pack: source/runtime readers, validation, editable export, merge previews, safe file replacement, media, and scaffolds.
-- concept-application: command/revision contracts and repository ports; extraction of the remaining use cases is ongoing.
-- concept-storage: schema, numbered workspace migrations, revisions, and restoration.
-- src-tauri: desktop IPC and current provider/application adapters.
+## Stack
 
-See [architecture](docs/DESIGN.md), [pack format](WORLD_PACK.md), [UI](docs/UI.md), and [implementation status](docs/IMPLEMENTATION.md). The nine-stage redesign is in progress; the status document records remaining gates.
+* **Frontend:** Vue 3, TypeScript, Effect-TS, Pinia, Three.js / TresJS
+* **Backend:** Rust, Tauri v2, TauRPC, SQLite (`rusqlite`)
+* **Crates:** `concept-domain`, `concept-pack`, `concept-application`, `concept-storage`, `concept-workspace`, `concept-mcp`
 
-## Dependency setup
+## Quick Start
 
-Use the exact pnpm version in package.json. The current headless validation environment uses Node 26.12.1 and Rust 1.99.1. These are recorded reference versions, not a request to replace an existing working runtime manager.
-
-Install without executing dependency lifecycle hooks:
+Install frontend dependencies safely (without running package lifecycle hooks):
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm check:dependencies
 ```
 
-The lockfile is checked against a seven-day release-age policy, trust downgrade protection, restricted sources, and exact build-script allowances. The review script queries locked npm and Cargo versions for known malicious-package reports and verifies direct npm registry integrity. See [dependency policy and limitations](docs/DEPENDENCIES.md).
+Run the desktop app:
 
-## Validation without launching the app
+```sh
+pnpm tauri dev
+```
+
+Run the MCP server (for AI clients):
+
+```sh
+cargo run -p concept-mcp
+```
+
+## Validation
 
 ```sh
 cargo test --workspace
-pnpm type-check
 pnpm lint
+pnpm type-check
 pnpm test
 pnpm build
 pnpm check:versions
+pnpm check:dependencies
 ```
 
-The Rust binding-export test regenerates src/bindings.ts without opening a window. Browser fixture tests mount the real reader and editor against a fixture RPC adapter, using a headless browser and an isolated test origin:
+## Documentation
 
-```sh
-pnpm build:ui-fixture
-pnpm test:ui
-pnpm build:scene-fixture
-pnpm test:scene
-```
-
-The fixture runner accepts CONCEPT_PLAYWRIGHT_MODULE for an existing Playwright runtime and CONCEPT_BROWSER_CHANNEL for an installed browser channel such as msedge. It does not use a personal browser profile or connect to the desktop app.
-
-## Application development
-
-When an interactive app run is wanted, pnpm tauri dev starts the frontend through Tauri's beforeDevCommand. The frontend must remain available at localhost:1420. Vite excludes Cargo target directories from watching to avoid Windows DLL locks killing the dev server. A successful build is not a packaged Windows smoke test.
-
-## Data and recovery
-
-Opening an existing pack changes the session; it never resets or reseeds its accepted contents. The database is backed up before the workspace migration. Notes use stable pack-scoped identities. Accepted edits, recovery drafts, learning events, and navigation are distinct concerns.
-
-Source jobs compare expected bytes before writing, retain failed/conflicted jobs, and preserve replaced files as .previous siblings. Removed managed documents move into pack-local .concept-trash. Invalid external content stays untouched while the app retains the last accepted revision. Multi-file replacement is journaled recovery, not an atomic filesystem transaction.
-
-Keep migration backups until migrated content has been checked. Do not delete a database or source directory to fix a reload problem.
-
-The native release executable is target/release/concept.exe. Its Cargo binary name is explicit, so a new build does not overwrite a previously running tauri-app.exe.
+* [Architecture](docs/DESIGN.md)
+* [UI & Controls](docs/UI.md)
+* [MCP Server](docs/MCP.md)
+* [Pack Format](docs/PACK_FORMAT.md)
+* [Plugins & Themes](docs/PLUGINS.md)
+* [Dependency Policy](docs/DEPENDENCIES.md)

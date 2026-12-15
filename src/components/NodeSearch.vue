@@ -35,7 +35,7 @@ function select(id: string) {
     subtitle="Search across every layer and system in this pack."
     @close="surfaces.close()"
     ><div class="search-content">
-      <input ref="input" v-model="query" placeholder="Title or tag…" aria-label="Search notes" />
+      <input ref="input" type="search" v-model="query" placeholder="Title or tag…" aria-label="Search notes" />
       <p v-if="!results.length">No notes found.</p>
       <ol>
         <li v-for="node in results" :key="node.id">
@@ -52,16 +52,18 @@ function select(id: string) {
 <style scoped>
 .search-launch {
   position: fixed;
-  top: 24px;
+  top: 14px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 15;
   background: var(--app-overlay-bg);
   border: 1px solid var(--app-overlay-border);
-  border-radius: 6px;
-  padding: 10px 16px;
+  border-radius: 8px;
+  padding: 7px 14px;
   font-size: 12px;
-  color: var(--app-text-secondary);
+  color: var(--app-text-primary);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  white-space: nowrap;
 }
 kbd {
   margin-left: 24px;

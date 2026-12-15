@@ -51,9 +51,33 @@ pub struct RelationKind {
 pub struct ConnectionLayer {
     pub id: String,
     pub name: String,
+    pub description: String,
     pub display_order: i32,
+    pub layout_mode: concept_domain::PerspectiveLayoutMode,
+    pub style: concept_domain::PerspectiveStyle,
     pub metadata: String,
     pub created_at: String,
+}
+
+#[taurpc::ipc_type]
+pub struct PerspectiveInput {
+    pub id: Option<String>,
+    pub name: String,
+    pub description: String,
+    pub display_order: i32,
+    pub layout_mode: concept_domain::PerspectiveLayoutMode,
+    pub style: concept_domain::PerspectiveStyle,
+}
+
+#[taurpc::ipc_type]
+pub struct ConnectNotesInput {
+    pub source_id: String,
+    pub target_id: String,
+    pub edge_type: String,
+    pub relation_id: Option<String>,
+    pub perspective_id: Option<String>,
+    pub rationale: Option<String>,
+    pub weight: Option<f64>,
 }
 
 #[taurpc::ipc_type]
@@ -64,6 +88,8 @@ pub struct EdgeRef {
     pub outgoing: bool,
     pub directed: bool,
     pub metadata: String,
+    pub rationale: Option<String>,
+    pub style: Option<concept_domain::PerspectiveStyle>,
     pub target_id: String,
     pub edge_type: String,
     pub relation_id: Option<String>,
@@ -90,6 +116,8 @@ pub struct Node {
     pub id: String,
     pub pack_id: String,
     pub parent_node_ids: Vec<String>,
+    pub child_ids: Vec<String>,
+    pub depth: u32,
     pub layer_ids: Vec<String>,
     pub pages: Vec<concept_domain::NotePage>,
     pub title: String,
@@ -241,16 +269,37 @@ pub fn query_connection_layers(conn: &Connection) -> Result<Vec<ConnectionLayer>
     )?;
     let rows = stmt
         .query_map([], |row| {
-            Ok(ConnectionLayer {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                display_order: row.get(2)?,
-                metadata: row.get(3)?,
-                created_at: row.get(4)?,
-            })
+            let id: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            let display_order: i32 = row.get(2)?;
+            let metadata: String = row.get(3)?;
+            let created_at: String = row.get(4)?;
+            Ok(build_connection_layer(id, name, display_order, metadata, created_at))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
+}
+
+fn build_connection_layer(
+    id: String,
+    name: String,
+    display_order: i32,
+    metadata: String,
+    created_at: String,
+) -> ConnectionLayer {
+    let description = concept_domain::parse_perspective_description(&metadata);
+    let layout_mode = concept_domain::parse_perspective_layout_mode(&metadata);
+    let style = concept_domain::resolve_perspective_style(&id, &metadata, "Semantic", "{}");
+    ConnectionLayer {
+        id,
+        name,
+        description,
+        display_order,
+        layout_mode,
+        style,
+        metadata,
+        created_at,
+    }
 }
 
 pub fn insert_layer(conn: &Connection, name: &str, display_order: i32) -> Result<Layer, AppError> {
@@ -310,13 +359,32 @@ pub fn insert_connection_layer(
          VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET name=excluded.name,display_order=excluded.display_order,metadata=excluded.metadata,active=1",
         params![id, name, display_order, metadata, created_at],
     )?;
-    Ok(ConnectionLayer {
+    Ok(build_connection_layer(
         id,
-        name: name.to_string(),
+        name.to_string(),
         display_order,
-        metadata: metadata.to_string(),
+        metadata.to_string(),
         created_at,
+    ))
+}
+
+pub fn upsert_perspective(
+    conn: &Connection,
+    input: PerspectiveInput,
+) -> Result<ConnectionLayer, AppError> {
+    let metadata = serde_json::json!({
+        "description": input.description,
+        "layout_mode": input.layout_mode,
+        "edge_style": input.style,
     })
+    .to_string();
+    insert_connection_layer(
+        conn,
+        input.id.as_deref(),
+        &input.name,
+        input.display_order,
+        Some(&metadata),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -347,6 +415,8 @@ fn query_all_edge_refs(
     for (id, source, target, edge_type, relation_id, weight, metadata, directed, layers) in rows {
         let connection_layer_ids: Vec<String> =
             serde_json::from_str(&layers).map_err(|e| AppError::Other(e.to_string()))?;
+        let rationale = concept_domain::parse_edge_rationale(&metadata);
+        let style = concept_domain::parse_edge_style_override(&metadata, &edge_type);
         for (owner, neighbor, outgoing) in [(&source, &target, true), (&target, &source, false)] {
             result.entry(owner.clone()).or_default().push(EdgeRef {
                 id: id.clone(),
@@ -356,6 +426,8 @@ fn query_all_edge_refs(
                 outgoing,
                 directed,
                 metadata: metadata.clone(),
+                rationale: rationale.clone(),
+                style: style.clone(),
                 edge_type: edge_type.clone(),
                 relation_id: relation_id.clone(),
                 weight,
@@ -492,6 +564,19 @@ pub fn query_nodes(conn: &Connection, layer_id: &str) -> Result<Vec<Node>, AppEr
     let mut edges_by_node = query_all_edge_refs(conn, None)?;
     let mut memberships = all_memberships(conn)?;
     let active_pack = concept_storage::workspace::active_pack(conn)?.unwrap_or_default();
+    let node_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let parents_by_node: BTreeMap<String, Vec<String>> = node_ids
+        .iter()
+        .map(|id| {
+            let parents = memberships
+                .get(id)
+                .map(|(p, _)| p.clone())
+                .unwrap_or_default();
+            (id.clone(), parents)
+        })
+        .collect();
+    let (mut children_by_node, depths) =
+        concept_domain::compute_node_hierarchy(&node_ids, &parents_by_node);
     for row in rows {
         let tags: Vec<String> = serde_json::from_str(&row.tags_json)
             .map_err(|e| AppError::Other(format!("Invalid tags for {}: {e}", row.id)))?;
@@ -499,9 +584,13 @@ pub fn query_nodes(conn: &Connection, layer_id: &str) -> Result<Vec<Node>, AppEr
             .map_err(|e| AppError::Other(format!("Invalid fields for {}: {e}", row.id)))?;
         let connections = edges_by_node.remove(&row.id).unwrap_or_default();
         let (parents, layers) = memberships.remove(&row.id).unwrap_or_default();
+        let child_ids = children_by_node.remove(&row.id).unwrap_or_default();
+        let depth = depths.get(&row.id).copied().unwrap_or(0);
         nodes.push(Node {
             pack_id: active_pack.clone(),
             parent_node_ids: parents,
+            child_ids,
+            depth,
             layer_ids: layers,
             pages: node_pages(&row.metadata),
             id: row.id,
@@ -612,9 +701,13 @@ pub fn insert_node_with_id(
         params![id, progress_created_at],
     );
 
+    let parent_list: Vec<String> = parent_node_id.clone().into_iter().collect();
+    let depth = if parent_list.is_empty() { 0 } else { 1 };
     Ok(Node {
         pack_id: concept_storage::workspace::active_pack(conn)?.unwrap_or_default(),
-        parent_node_ids: parent_node_id.clone().into_iter().collect(),
+        parent_node_ids: parent_list,
+        child_ids: vec![],
+        depth,
         layer_ids: vec![layer_id.clone()],
         pages: vec![],
         id,
@@ -777,9 +870,23 @@ pub fn query_single_node(conn: &Connection, id: &str) -> Result<Node, AppError> 
     let connections = query_edges_for_node(conn, id)?;
 
     let (parents, layers) = node_memberships(conn, id)?;
+    let all_nodes = all_memberships(conn)?;
+    let mut node_ids: Vec<String> = all_nodes.keys().cloned().collect();
+    if !node_ids.iter().any(|n| n == id) {
+        node_ids.push(id.to_string());
+    }
+    let parents_map: BTreeMap<String, Vec<String>> = all_nodes
+        .into_iter()
+        .map(|(k, (p, _))| (k, p))
+        .collect();
+    let (mut children_map, depths) = concept_domain::compute_node_hierarchy(&node_ids, &parents_map);
+    let child_ids = children_map.remove(id).unwrap_or_default();
+    let depth = depths.get(id).copied().unwrap_or(0);
     Ok(Node {
         pack_id: concept_storage::workspace::active_pack(conn)?.unwrap_or_default(),
         parent_node_ids: parents,
+        child_ids,
+        depth,
         layer_ids: layers,
         pages: node_pages(&data.metadata),
         id: id.to_string(),
@@ -908,6 +1015,46 @@ pub fn insert_edge_with_id(
     })
 }
 
+pub fn connect_notes(conn: &Connection, input: ConnectNotesInput) -> Result<Edge, AppError> {
+    let edge = insert_edge_with_relation(
+        conn,
+        &input.source_id,
+        &input.target_id,
+        &input.edge_type,
+        input.relation_id.as_deref(),
+        input.perspective_id.as_deref(),
+    )?;
+    let weight = input.weight.unwrap_or(1.0);
+    let metadata = match input
+        .rationale
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(rationale) => serde_json::json!({ "rationale": rationale }).to_string(),
+        None => "{}".to_string(),
+    };
+    conn.execute(
+        "UPDATE edges SET weight = ?1, metadata = ?2 WHERE id = ?3",
+        params![weight, metadata, edge.id],
+    )?;
+    Ok(Edge { weight, ..edge })
+}
+
+pub fn soft_delete_node(conn: &Connection, id: &str) -> Result<(), AppError> {
+    concept_storage::workspace::assert_same_pack(conn, "nodes", id)?;
+    let changed = conn.execute(
+        "UPDATE nodes SET deleted_at = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+        params![now_ts(), id],
+    )?;
+    if changed == 0 {
+        return Err(AppError::NotFound(format!("Node {} not found", id)));
+    }
+    conn.execute("DELETE FROM subset_members WHERE node_id = ?1", [id])?;
+    conn.execute("DELETE FROM subsets WHERE anchor_node_id = ?1", [id])?;
+    Ok(())
+}
+
 pub fn remove_edge(conn: &Connection, id: &str) -> Result<(), AppError> {
     concept_storage::workspace::assert_same_pack(conn, "edges", id)?;
     let changed = conn.execute("DELETE FROM edges WHERE id = ?1", [id])?;
@@ -915,14 +1062,6 @@ pub fn remove_edge(conn: &Connection, id: &str) -> Result<(), AppError> {
         return Err(AppError::NotFound(format!("Edge {} not found", id)));
     }
     Ok(())
-}
-
-// ---------------------------------------------------------------------------
-// Seed / reset helpers — delegate to the domain pack loader
-// ---------------------------------------------------------------------------
-
-pub fn seed_sample_data(conn: &Connection) -> Result<(), AppError> {
-    crate::world_registry::reload_active_world(conn)
 }
 
 pub fn query_node_progress(conn: &Connection) -> Result<Vec<NodeProgress>, AppError> {

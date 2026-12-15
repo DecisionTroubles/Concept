@@ -7,6 +7,7 @@ export interface PositionedNode extends Node {
   y: number
   z: number
 }
+
 export function useForceLayout(
   nodes: Ref<Node[]>,
   options: Ref<ForceLayoutOptions | undefined>,

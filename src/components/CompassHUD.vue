@@ -96,38 +96,40 @@ function edgeColor(edgeType: string): string {
 }
 
 .compass-dot {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: rgba(10, 13, 24, 0.85);
-  border: 1.5px solid #4a5068;
+  background: #131a26;
+  border: 1.5px solid #536684;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s;
+  transition: transform 0.15s, border-color 0.15s;
 }
 
 .compass-dot.active {
   width: 26px;
   height: 26px;
-  box-shadow: 0 0 10px currentColor;
-  background: rgba(20, 25, 40, 0.95);
+  border-width: 2px;
+  background: #1c2638;
 }
 
 .dot-num {
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
-  color: #e8eaf0;
+  color: #f1f5f9;
   font-family: system-ui, sans-serif;
 }
 
 .dot-title {
-  font-size: 9px;
-  color: #c8cad6;
+  font-size: 10px;
+  color: #e2e8f0;
+  background: rgba(15, 21, 34, 0.9);
+  padding: 1px 6px;
+  border-radius: 4px;
   white-space: nowrap;
   font-family: system-ui, sans-serif;
-  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
-  max-width: 80px;
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
 }

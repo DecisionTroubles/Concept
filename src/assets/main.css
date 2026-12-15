@@ -175,14 +175,6 @@ p {
   filter: drop-shadow(0 0 2em #249b73);
 }
 
-input[type='text'],
-input[type='number'],
-input[type='search'],
-input[type='email'],
-input[type='password'] {
-  @apply bg-gray-700 text-gray-200 px-3 py-2 rounded-md my-4 border border-gray-700 mx-2;
-}
-
 input,
 textarea,
 select {
@@ -193,58 +185,33 @@ select {
 
 select,
 textarea,
-input[type='text'],
-input[type='number'],
-input[type='search'],
-input[type='email'],
-input[type='password'] {
-  color: var(--app-text-primary);
-  background: color-mix(in srgb, var(--app-overlay-bg) 88%, #0a0f18);
-  border: 1px solid var(--app-overlay-border);
-  border-radius: 8px;
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']) {
+  color: var(--app-text-primary, #e6edf6);
+  background: var(--app-surface-raised, #182233);
+  border: 1px solid var(--app-overlay-border, #33435c);
+  border-radius: 7px;
+  padding: 7px 10px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
 select:hover,
 textarea:hover,
-input[type='text']:hover,
-input[type='number']:hover,
-input[type='search']:hover,
-input[type='email']:hover,
-input[type='password']:hover {
-  border-color: color-mix(in srgb, var(--app-accent) 35%, var(--app-overlay-border));
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):hover {
+  border-color: color-mix(in srgb, var(--app-accent, #7cc4fa) 45%, var(--app-overlay-border, #33435c));
 }
 
 select:focus,
 textarea:focus,
-input[type='text']:focus,
-input[type='number']:focus,
-input[type='search']:focus,
-input[type='email']:focus,
-input[type='password']:focus {
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']):focus {
   outline: none;
-  border-color: color-mix(in srgb, var(--app-accent) 55%, transparent);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--app-accent) 40%, transparent),
-    0 0 0 4px color-mix(in srgb, var(--app-accent) 14%, transparent);
-}
-
-textarea,
-input[type='text'],
-input[type='number'],
-input[type='search'],
-input[type='email'],
-input[type='password'] {
-  padding: 8px 10px;
+  border-color: var(--app-accent, #7cc4fa);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--app-accent, #7cc4fa) 22%, transparent);
 }
 
 textarea::placeholder,
-input[type='text']::placeholder,
-input[type='number']::placeholder,
-input[type='search']::placeholder,
-input[type='email']::placeholder,
-input[type='password']::placeholder {
-  color: color-mix(in srgb, var(--app-text-secondary) 82%, transparent);
+input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file'])::placeholder {
+  color: var(--app-text-secondary, #9fb0c7);
+  opacity: 0.78;
 }
 
 select {

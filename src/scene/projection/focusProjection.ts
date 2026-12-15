@@ -8,6 +8,7 @@ export interface FocusViewConfig {
   ringRadius: number
   maxNeighbors: number
   rootNoteIds?: string[]
+  depthHorizon?: number | 'all'
 }
 
 export function isSublayerNode(node: { parent_node_id: string | null }): boolean {
@@ -37,11 +38,35 @@ export function snapshotNode(node: PositionedNode, position?: Pick<PositionedNod
   }
 }
 
+function collectByHorizon(
+  positionedNodes: PositionedNode[],
+  seedIds: Set<string>,
+  horizon: number | 'all'
+): PositionedNode[] {
+  const maxSteps = horizon === 'all' ? Number.POSITIVE_INFINITY : Math.max(0, horizon)
+  if (maxSteps === 0) return positionedNodes.filter(node => seedIds.has(node.id))
+  const included = new Set<string>(seedIds)
+  let frontier = new Set<string>(seedIds)
+  for (let step = 0; step < maxSteps && frontier.size > 0; step++) {
+    const next = new Set<string>()
+    for (const node of positionedNodes) {
+      if (included.has(node.id)) continue
+      if (parentIds(node).some(parent => frontier.has(parent))) {
+        included.add(node.id)
+        next.add(node.id)
+      }
+    }
+    frontier = next
+  }
+  return positionedNodes.filter(node => included.has(node.id))
+}
+
 export function projectFocusNodes(
   positionedNodes: PositionedNode[],
   focusState: GraphFocusState,
   config: FocusViewConfig
 ) {
+  const horizon = config.depthHorizon ?? 1
   const knownIds = new Set(positionedNodes.map(node => node.id))
   const declared = config.rootNoteIds?.filter(id => knownIds.has(id)) ?? []
   const roots = new Set(
@@ -49,9 +74,7 @@ export function projectFocusNodes(
       ? declared
       : positionedNodes.filter(node => !parentIds(node).some(id => knownIds.has(id))).map(node => node.id)
   )
-  const worldNodes = positionedNodes.filter(
-    node => roots.has(node.id) || parentIds(node).some(parent => roots.has(parent))
-  )
+  const worldNodes = collectByHorizon(positionedNodes, roots, horizon)
   if (focusState.mode !== 'solar') {
     return {
       mode: 'world' as const,
@@ -70,8 +93,32 @@ export function projectFocusNodes(
   const focusChildren = positionedNodes.filter(node => isChildOf(node, root.id))
 
   const result: PositionedNode[] = [snapshotNode(root)]
+  const placedChildren: PositionedNode[] = []
   for (const [index, node] of focusChildren.slice(0, config.maxNeighbors).entries()) {
-    result.push(snapshotNode(node, systemPosition(root, index, config.ringRadius)))
+    const placed = snapshotNode(node, systemPosition(root, index, config.ringRadius))
+    result.push(placed)
+    placedChildren.push(placed)
+  }
+
+  if (horizon !== 1) {
+    const included = new Set(result.map(n => n.id))
+    let frontier = placedChildren
+    const maxExtra = horizon === 'all' ? 8 : Math.max(0, horizon - 1)
+    for (let step = 0; step < maxExtra && frontier.length > 0; step++) {
+      const nextFrontier: PositionedNode[] = []
+      for (const parent of frontier) {
+        const grandchildren = positionedNodes.filter(
+          candidate => !included.has(candidate.id) && isChildOf(candidate, parent.id)
+        )
+        for (const [idx, child] of grandchildren.slice(0, config.maxNeighbors).entries()) {
+          const placed = snapshotNode(child, systemPosition(parent, idx, config.ringRadius * 0.72))
+          included.add(placed.id)
+          result.push(placed)
+          nextFrontier.push(placed)
+        }
+      }
+      frontier = nextFrontier
+    }
   }
 
   return {

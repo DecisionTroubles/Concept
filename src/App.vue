@@ -51,11 +51,11 @@ function retryWorkspace() {
 
 <template>
   <!-- Full-viewport 3D canvas -->
-  <TresCanvas :clear-color="themeState.canvasColor.value" window-size>
+  <TresCanvas :clear-color="themeState.canvasColor.value" :dpr="[1, 1.5]" window-size>
     <component :is="GraphSceneModule" />
 
-    <!-- Post-processing stack -->
-    <EffectComposerPmndrs>
+    <!-- Post-processing stack (only mounted when enabled) -->
+    <EffectComposerPmndrs v-if="settings.graphics.bloomEnabled || settings.graphics.vignetteEnabled">
       <BloomPmndrs
         v-if="settings.graphics.bloomEnabled"
         :intensity="settings.graphics.bloomIntensity"

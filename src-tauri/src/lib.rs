@@ -29,8 +29,8 @@ use tokio::sync::Mutex;
 use anki::{AnkiConnectPackSourceInput, AnkiDeckInspectInput, AnkiDeckProbe};
 use extensions::NodeExtensionData;
 use graph::{
-    ConnectionLayer, CreateNodeInput, Edge, Layer, Node, NodeProgress, NoteType, NoteTypeInput,
-    RelationKind, WorldConfig,
+    ConnectNotesInput, ConnectionLayer, CreateNodeInput, Edge, Layer, Node, NodeProgress, NoteType,
+    NoteTypeInput, PerspectiveInput, RelationKind, WorldConfig,
 };
 use pack_registry::{
     GitHubPackSourceInput, LocalPackPathProbe, LocalPackSourceInput, PackRegistryEntry,
@@ -144,10 +144,12 @@ trait GraphApi {
         display_order: i32,
         metadata: Option<String>,
     ) -> Result<ConnectionLayer, String>;
+    async fn upsert_perspective(input: PerspectiveInput) -> Result<ConnectionLayer, String>;
 
     // Nodes — edges embedded, no second IPC round-trip
     async fn get_nodes(layer_id: String) -> Result<Vec<Node>, String>;
     async fn create_node(input: CreateNodeInput) -> Result<Node, String>;
+    async fn delete_node(id: String) -> Result<WorkspaceState, String>;
     async fn mark_learned(id: String, learned: bool) -> Result<Node, String>;
     async fn update_node_position(id: String, x: f64, y: f64, z: f64) -> Result<(), String>;
     async fn get_note_types() -> Result<Vec<NoteType>, String>;
@@ -175,13 +177,6 @@ trait GraphApi {
         node_id: String,
         note_type_id: Option<String>,
     ) -> Result<Node, String>;
-    async fn update_node_content(
-        node_id: String,
-        title: String,
-        note_fields: std::collections::BTreeMap<String, String>,
-        content_data: Option<String>,
-        tags: Vec<String>,
-    ) -> Result<Node, String>;
     async fn set_node_progress_status(node_id: String, status: String) -> Result<Node, String>;
     async fn review_node(
         node_id: String,
@@ -189,18 +184,17 @@ trait GraphApi {
         scheduler_key: Option<String>,
     ) -> Result<Node, String>;
 
-    // Edges
+    // Edges & Perspectives
     async fn create_edge(
         source_id: String,
         target_id: String,
         edge_type: String,
         connection_layer_id: Option<String>,
     ) -> Result<Edge, String>;
+    async fn connect_notes(input: ConnectNotesInput) -> Result<Edge, String>;
     async fn delete_edge(id: String) -> Result<(), String>;
 
-    // Dev / seed
-    async fn seed_sample_data() -> Result<(), String>;
-    async fn reset_data(reseed: Option<bool>) -> Result<(), String>;
+    // World & pack management
     async fn create_local_world(input: CreateLocalWorldInput) -> Result<WorldPackInfo, String>;
     async fn select_world(world_id: String) -> Result<(), String>;
     async fn reload_active_world() -> Result<(), String>;
@@ -427,6 +421,16 @@ impl GraphApi for ApiImpl {
         .await?
     }
 
+    async fn upsert_perspective(self, input: PerspectiveInput) -> Result<ConnectionLayer, String> {
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Update perspective", |conn| {
+                graph::upsert_perspective(conn, input)
+            })
+            .map_err(|e| e.to_string())
+        })
+        .await?
+    }
+
     async fn get_nodes(self, layer_id: String) -> Result<Vec<Node>, String> {
         with_db(move |conn| graph::query_nodes(conn, &layer_id).map_err(|e| e.to_string())).await?
     }
@@ -435,6 +439,17 @@ impl GraphApi for ApiImpl {
         with_db(move |conn| {
             workspace::mutate_content(conn, "Create note", |conn| graph::insert_node(conn, input))
                 .map_err(|e| e.to_string())
+        })
+        .await?
+    }
+
+    async fn delete_node(self, id: String) -> Result<WorkspaceState, String> {
+        with_db(move |conn| {
+            workspace::mutate_content(conn, "Delete note", |conn| {
+                graph::soft_delete_node(conn, &id)
+            })
+            .map_err(|e| e.to_string())?;
+            workspace::state(conn).map_err(|e| e.to_string())
         })
         .await?
     }
@@ -543,23 +558,6 @@ impl GraphApi for ApiImpl {
         .await?
     }
 
-    async fn update_node_content(
-        self,
-        node_id: String,
-        title: String,
-        note_fields: std::collections::BTreeMap<String, String>,
-        content_data: Option<String>,
-        tags: Vec<String>,
-    ) -> Result<Node, String> {
-        with_db(move |conn| {
-            workspace::mutate_content(conn, "Edit note", |conn| {
-                graph::update_node_content(conn, &node_id, title, note_fields, content_data, tags)
-            })
-            .map_err(|e| e.to_string())
-        })
-        .await?
-    }
-
     async fn set_node_progress_status(
         self,
         node_id: String,
@@ -610,25 +608,22 @@ impl GraphApi for ApiImpl {
         .await?
     }
 
-    async fn delete_edge(self, id: String) -> Result<(), String> {
+    async fn connect_notes(self, input: ConnectNotesInput) -> Result<Edge, String> {
         with_db(move |conn| {
-            workspace::mutate_content(conn, "Delete relation", |conn| {
-                graph::remove_edge(conn, &id)
+            workspace::mutate_content(conn, "Connect notes", |conn| {
+                graph::connect_notes(conn, input)
             })
             .map_err(|e| e.to_string())
         })
         .await?
     }
 
-    async fn seed_sample_data(self) -> Result<(), String> {
-        with_db(move |conn| graph::seed_sample_data(conn).map_err(|e| e.to_string())).await?
-    }
-
-    async fn reset_data(self, reseed: Option<bool>) -> Result<(), String> {
+    async fn delete_edge(self, id: String) -> Result<(), String> {
         with_db(move |conn| {
-            let _ = reseed;
-            let _ = conn;
-            Err("Use content history to restore a pack. Destructive reset is disabled.".into())
+            workspace::mutate_content(conn, "Delete relation", |conn| {
+                graph::remove_edge(conn, &id)
+            })
+            .map_err(|e| e.to_string())
         })
         .await?
     }

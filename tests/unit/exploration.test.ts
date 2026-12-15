@@ -72,6 +72,8 @@ describe('restored spatial interaction', () => {
         outgoing: false,
         directed: true,
         metadata: '{}',
+        rationale: null,
+        style: null,
         target_id: 'a',
         edge_type: 'Semantic',
         relation_id: null,
@@ -80,7 +82,24 @@ describe('restored spatial interaction', () => {
       },
     ]
     const layers = [
-      { id: 'pack:register', name: 'Any translated label', display_order: 0, metadata: '{}', created_at: '0' },
+      {
+        id: 'pack:register',
+        name: 'Any translated label',
+        description: '',
+        display_order: 0,
+        layout_mode: 'force' as const,
+        style: {
+          color: '#94a3b8',
+          shape: 'arc' as const,
+          width: 2.2,
+          arcHeight: 1.9,
+          dashSize: 0.52,
+          gapSize: 0.18,
+          opacity: 0.98,
+        },
+        metadata: '{}',
+        created_at: '0',
+      },
     ]
     const edges = projectEdges([b, a], { mode: 'world' }, ['pack:register'], layers, true)
     expect(edges[0]?.sourceId).toBe('a')

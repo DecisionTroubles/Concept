@@ -1,12 +1,12 @@
 {
   "lockfiles": {
-    "npm": "b0d1a33e0c59e09a7cad8943ac4550de1dc05f6bc3de4d7a77afafe31c2424bc",
-    "cargo": "3d9dbb7875cab3450743f891db1f0fee77412a4d91311be19f9027e003b5f3d4"
+    "npm": "39237c11fcdbffe0a8d9514541bb468ad84bfaf67f27990daf327e264df79334",
+    "cargo": "fcf02f9d296b16e086b0d96888dc745e4a960e37d5f53b1bbb6a77402977c41a"
   },
-  "checkedAt": "2026-10-26T17:36:54.736Z",
+  "checkedAt": "2026-12-15T09:52:33.982Z",
   "packageCount": 1095,
   "malware": [],
-  "advisories": 69,
+  "advisories": 104,
   "lifecycleScripts": [
     {
       "name": "esbuild",
@@ -128,6 +128,13 @@
       "integrityVerified": true,
       "signed": true,
       "provenance": false
+    },
+    {
+      "name": "effect",
+      "version": "4.2.1",
+      "integrityVerified": true,
+      "signed": true,
+      "provenance": true
     },
     {
       "name": "lucide-vue-next",
